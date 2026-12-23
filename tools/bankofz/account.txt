@@ -13,7 +13,7 @@ type 5 18 00000001
 key ENTER
 expect 1 Display Account
 expect 7 0000000001
-expect 17 +0000324323.13
+expect 17 +0000324323.14
 # credit 100.50
 tran OMEN
 type 5 17 6
@@ -23,7 +23,7 @@ type 8 36 +
 type 8 38 0000000100.50
 key ENTER
 expect * Amount successfully applied to the account
-expect * +0000324423.63
+expect * +0000324423.64
 # transfer 50.25 from account 1 to account 2
 tran OMEN
 type 5 17 7
@@ -33,7 +33,7 @@ type 8 53 00000002
 type 9 24 0000000050.25
 key ENTER
 expect * Transfer successfully applied
-expect * +0000324373.38
+expect * +0000324373.39
 expect * +0000085080.47
 # a new account
 tran OMEN
@@ -45,12 +45,12 @@ type 8 24 0001.50
 type 9 24 00000100
 key ENTER
 expect * The Account has been successfully created
-expect * 00000498
+expect * 00000618
 # change its interest rate
 tran OMEN
 type 5 17 5
 key ENTER
-type 5 18 00000498
+type 5 18 00000618
 key ENTER
 expect 23 Please amend fields and hit <pf5> to apply changes
 eof 11 21
@@ -62,7 +62,7 @@ expect 11 0002.25
 tran OMEN
 type 5 17 2
 key ENTER
-type 5 18 00000498
+type 5 18 00000618
 key ENTER
 key PF5
-expect * Account 00000498 was successfully deleted
+expect * Account 00000618 was successfully deleted

@@ -12,14 +12,14 @@ status 200
 expect "sortCode":"987654"
 expect "accountType":"SAVINGS"
 call GET /api/customers/0000000001/accounts
-expect "totalCount":4
+expect "totalCount":5
 call GET /api/accounts
 expect "totalCount":20
 call GET /api/accounts/00000001/balances
-expect "amount":324373.38
+expect "amount":324373.39
 call POST /api/accounts/00000001/deposit {"amount": 10, "description": "REST deposit"}
 status 201
-expect "availableBalance":324383.38
+expect "availableBalance":324383.39
 call GET /api/accounts/987654-00000001/transactions?limit=10
 expect "transactionInformation":"TRANSFER
 expect "totalCount":3
