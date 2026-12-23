@@ -186,8 +186,8 @@ pub fn analyze(p: &ProgramCode, tracked: &[u32], strict: bool) -> Vec<Diag> {
     }
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for pc in 0..n {
-        let Some(st) = &states[pc] else { continue };
+    for (pc, state) in states.iter().enumerate().take(n) {
+        let Some(st) = state else { continue };
         let (reads, _) = effects(&p.code[pc]);
         let stmt = p.instr_stmt.get(pc).copied().unwrap_or(u32::MAX);
         for r in &reads {

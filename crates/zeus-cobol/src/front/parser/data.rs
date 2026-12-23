@@ -567,7 +567,7 @@ impl Parser {
                     _ => return self.err("picture string expected"),
                 }
                 if self.accept("BYTE-LENGTH") {
-                    e.byte_length = Some(self.integer()? as u32);
+                    e.byte_length = Some(self.integer()?);
                 }
             } else if self.accept("DYNAMIC") {
                 self.accept("LENGTH");

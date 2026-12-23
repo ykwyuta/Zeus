@@ -616,46 +616,6 @@ pub fn tokens_text(toks: &[Token]) -> String {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn toks(src: &str) -> Vec<Tok> {
-        let mut files = Files::default();
-        tokenize_text(src, "t", &LexOptions::default(), &mut files)
-            .unwrap()
-            .into_iter()
-            .map(|t| t.tok)
-            .collect()
-    }
-
-    #[test]
-    fn tokens() {
-        let t = toks(" X = 'IT''S' || 'C1'X; /* c */ Y(1)->Z ^= 1.5E3;\n");
-        assert_eq!(t[0], Tok::Ident("X".into()));
-        assert_eq!(
-            t[2],
-            Tok::Str {
-                text: "IT'S".into(),
-                kind: StrKind::Char
-            }
-        );
-        assert_eq!(t[3], Tok::Op("||"));
-        assert!(t.contains(&Tok::Op("->")));
-        assert!(t.contains(&Tok::Op("¬=")));
-        assert!(t.contains(&Tok::Num {
-            text: "1.5E3".into(),
-            binary: false
-        }));
-        // margins: column 1 is ignored
-        assert_eq!(toks("XA = 1;")[0], Tok::Ident("A".into()));
-        assert!(toks(" B = 101B;").contains(&Tok::Num {
-            text: "101".into(),
-            binary: true
-        }));
-    }
-}
-
 /// The data set of a %PROCINC (or *PROCINC) line: the % or * in the first
 /// column, PROCINC after any blanks, then the name (Programming Guide).
 pub fn procinc_name(line: &str) -> Option<String> {
@@ -710,4 +670,44 @@ pub fn process_lines(text: &str, dirs: &[PathBuf]) -> std::result::Result<Vec<St
     let mut out = Vec::new();
     walk(text, dirs, true, 0, &mut out)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn toks(src: &str) -> Vec<Tok> {
+        let mut files = Files::default();
+        tokenize_text(src, "t", &LexOptions::default(), &mut files)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.tok)
+            .collect()
+    }
+
+    #[test]
+    fn tokens() {
+        let t = toks(" X = 'IT''S' || 'C1'X; /* c */ Y(1)->Z ^= 1.5E3;\n");
+        assert_eq!(t[0], Tok::Ident("X".into()));
+        assert_eq!(
+            t[2],
+            Tok::Str {
+                text: "IT'S".into(),
+                kind: StrKind::Char
+            }
+        );
+        assert_eq!(t[3], Tok::Op("||"));
+        assert!(t.contains(&Tok::Op("->")));
+        assert!(t.contains(&Tok::Op("¬=")));
+        assert!(t.contains(&Tok::Num {
+            text: "1.5E3".into(),
+            binary: false
+        }));
+        // margins: column 1 is ignored
+        assert_eq!(toks("XA = 1;")[0], Tok::Ident("A".into()));
+        assert!(toks(" B = 101B;").contains(&Tok::Num {
+            text: "101".into(),
+            binary: true
+        }));
+    }
 }

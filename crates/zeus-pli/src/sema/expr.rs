@@ -491,7 +491,7 @@ impl Compiler {
                     .map(|i| u8::from_str_radix(&t[i..i + 2], 16))
                     .collect::<std::result::Result<_, _>>()
                     .map_err(|_| bad())?;
-                if t.len() % 2 != 0 || std::str::from_utf8(&b).is_err() {
+                if !t.len().is_multiple_of(2) || std::str::from_utf8(&b).is_err() {
                     return Err(bad());
                 }
                 let n = crate::vm::conv::uchar_count(&b) as u32;

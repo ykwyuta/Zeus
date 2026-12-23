@@ -1136,7 +1136,7 @@ impl Compiler {
                         Attr::AlignedTo(n) => Some(*n),
                         _ => None,
                     })
-                    .unwrap_or(u32::from(align));
+                    .unwrap_or(align);
                 Unit {
                     len: u64::from(size) * 8,
                     align: u64::from(align) * 8,

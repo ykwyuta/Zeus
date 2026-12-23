@@ -596,9 +596,7 @@ pub fn record_width(line: &str) -> usize {
     let mut dbcs = false;
     for c in line.chars() {
         let double = u32::from(c) > 0xFF;
-        if double && !dbcs {
-            width += 1;
-        } else if !double && dbcs {
+        if double != dbcs {
             width += 1;
         }
         dbcs = double;

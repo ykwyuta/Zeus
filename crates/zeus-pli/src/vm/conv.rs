@@ -55,7 +55,7 @@ pub fn mixed_to_graphic(s: &[u8]) -> Option<Vec<u8>> {
             SO => {
                 let end = i + 1 + s[i + 1..].iter().position(|&c| c == SI)?;
                 let dbcs = &s[i + 1..end];
-                if dbcs.len() % 2 != 0 || dbcs.contains(&SO) {
+                if !dbcs.len().is_multiple_of(2) || dbcs.contains(&SO) {
                     return None;
                 }
                 out.extend_from_slice(dbcs);

@@ -511,6 +511,7 @@ impl Compiler {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn expand_struct_assign(
         &mut self,
         t: &Ref,

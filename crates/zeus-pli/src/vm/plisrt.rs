@@ -66,7 +66,7 @@ fn keys(stmt: &str) -> Result<Vec<Key>, String> {
     let format = operand(&u, "FORMAT=");
     let parts: Vec<&str> = fields.split(',').map(str::trim).collect();
     let step = if format.is_some() { 3 } else { 4 };
-    if parts.is_empty() || parts.len() % step != 0 {
+    if parts.is_empty() || !parts.len().is_multiple_of(step) {
         return Err(format!("PLISRT: bad FIELDS: {fields}"));
     }
     let mut out = Vec::new();

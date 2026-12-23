@@ -1645,7 +1645,7 @@ impl Machine {
                 Loc {
                     bit: (base as i64 + off) as u64,
                     ty: ty.clone(),
-                    repr: repr,
+                    repr,
                 }
             })
             .collect())

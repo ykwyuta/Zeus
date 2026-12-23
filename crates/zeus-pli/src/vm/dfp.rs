@@ -105,7 +105,7 @@ impl Dfp {
 
     /// Finite, nonzero and not below the smallest normal number.
     pub fn is_normal(&self, f: Fmt) -> bool {
-        self.is_finite() && self.coef != 0 && self.exp + ndigits(self.coef) as i32 - 1 >= f.emin
+        self.is_finite() && self.coef != 0 && self.exp + ndigits(self.coef) as i32 > f.emin
     }
 
     /// From a decimal string `[-]digits[.digits][E[+-]n]`.
@@ -157,7 +157,7 @@ impl Dfp {
         Dfp::parse(&format!("{x:e}")).unwrap_or(Dfp::finite(false, 0, 0))
     }
 
-    pub fn to_f64(&self) -> f64 {
+    pub fn to_f64(self) -> f64 {
         let v = match self.kind {
             Kind::Finite => format!("{}e{}", self.coef, self.exp).parse().unwrap_or(0.0),
             Kind::Inf => f64::INFINITY,

@@ -1609,7 +1609,7 @@ impl Machine {
                 let buf = self.read(*p, n)?.to_vec();
                 let wide = b == MemUvalid16;
                 Value::int(match utf_units(&buf, wide) {
-                    Ok(_) if !wide || n % 2 == 0 => 0,
+                    Ok(_) if !wide || n.is_multiple_of(2) => 0,
                     Ok(_) => n as i64,
                     Err(k) if wide => 2 * k as i64 + 1,
                     Err(k) => k as i64 + 1,
@@ -3011,18 +3011,6 @@ fn arg_ty(b: Bif) -> Ty {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dates() {
-        assert_eq!(lilian(1582, 10, 15), 1);
-        assert_eq!(lilian(1988, 5, 16), 148_138);
-        assert_eq!(civil(148_138 - 141_428), (1988, 5, 16));
-    }
-}
-
 /// The UTF characters of a string as (byte offset, byte length), by the
 /// validity rules of UVALID (Enterprise PL/I LRM): UTF-8 for CHARACTER,
 /// UTF-16 (big-endian widechars) for WIDECHAR. Err: the element (byte or
@@ -3190,4 +3178,16 @@ fn mpstr(x: &[u8], squeeze: bool, y: Option<i64>) -> Vec<u8> {
     }
     out.resize(y, SPACE);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates() {
+        assert_eq!(lilian(1582, 10, 15), 1);
+        assert_eq!(lilian(1988, 5, 16), 148_138);
+        assert_eq!(civil(148_138 - 141_428), (1988, 5, 16));
+    }
 }
