@@ -172,6 +172,11 @@ struct Idcams<'a, 'b> {
     print: std::fs::File,
     lastcc: i32,
     maxcc: i32,
+    /// Open DO groups: whether their commands run, and what an ELSE after
+    /// their END refers to.
+    groups: Vec<(bool, Option<bool>)>,
+    /// Result of the IF just before, for its ELSE.
+    decided: Option<bool>,
 }
 
 impl Idcams<'_, '_> {
@@ -179,7 +184,55 @@ impl Idcams<'_, '_> {
         let _ = writeln!(self.print, "{s}");
     }
 
+    fn active(&self) -> bool {
+        self.groups.last().is_none_or(|g| g.0)
+    }
+
     fn run_command(&mut self, cmd: &str) {
+        let word = cmd
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        match word.as_str() {
+            "IF" => return self.if_command(cmd),
+            "ELSE" => {
+                let run = self.decided.take() == Some(false);
+                return self.branch(&cmd[4..], run, None);
+            }
+            "END" => {
+                self.decided = self.groups.pop().and_then(|g| g.1);
+                return;
+            }
+            _ => self.decided = None,
+        }
+        if self.active() {
+            self.command(cmd);
+        }
+    }
+
+    /// Runs what follows THEN or ELSE: a command or a DO group.
+    fn branch(&mut self, text: &str, run: bool, answer: Option<bool>) {
+        let body = text.trim();
+        let run = run && self.active();
+        let mut words = body.split_whitespace();
+        if words.next().is_some_and(|w| w.eq_ignore_ascii_case("DO")) {
+            self.groups.push((run, answer));
+            self.decided = None;
+            if words.next().is_some() {
+                self.run_command(body[2..].trim());
+            }
+            return;
+        }
+        if !body.is_empty() {
+            self.groups.push((run, None));
+            self.run_command(body);
+            self.groups.pop();
+        }
+        self.decided = answer;
+    }
+
+    fn command(&mut self, cmd: &str) {
         let nodes = tokenize(cmd);
         let Some(Node::Word(verb)) = nodes.first() else {
             return;
@@ -187,26 +240,24 @@ impl Idcams<'_, '_> {
         let verb = verb.clone();
         let p = Params(nodes[1..].to_vec());
         // modal commands
-        match verb.as_str() {
-            "IF" => return self.if_command(cmd),
-            "SET" => {
-                let words: Vec<String> = cmd
-                    .split(|c: char| c.is_whitespace() || c == '=')
-                    .filter(|w| !w.is_empty())
-                    .map(str::to_ascii_uppercase)
-                    .collect();
-                if let (Some(var), Some(v)) =
-                    (words.get(1), words.get(2).and_then(|v| v.parse().ok()))
-                {
-                    match var.as_str() {
-                        "MAXCC" => self.maxcc = v,
-                        "LASTCC" => self.lastcc = v,
-                        _ => {}
-                    }
+        if verb == "SET" {
+            let words: Vec<String> = cmd
+                .split(|c: char| c.is_whitespace() || c == '=')
+                .filter(|w| !w.is_empty())
+                .map(str::to_ascii_uppercase)
+                .collect();
+            let value = words.iter().skip(2).find(|w| *w != "EQ");
+            if let (Some(var), Some(v)) = (
+                words.get(1),
+                value.and_then(|v| v.parse::<i32>().ok()).map(|v| v.min(16)),
+            ) {
+                match var.as_str() {
+                    "MAXCC" => self.maxcc = v,
+                    "LASTCC" => self.lastcc = v,
+                    _ => {}
                 }
-                return;
             }
-            _ => {}
+            return;
         }
         self.msg("");
         self.msg(&format!("  {cmd}"));
@@ -271,13 +322,18 @@ impl Idcams<'_, '_> {
             _ => false,
         };
         let rest = &cmd[then + 5..];
-        let (t, e) = match rest.to_ascii_uppercase().find(" ELSE") {
-            Some(i) => (&rest[..i], Some(&rest[i + 5..])),
-            None => (rest, None),
-        };
-        let chosen = if ok { Some(t) } else { e };
-        if let Some(c) = chosen.map(str::trim).filter(|c| !c.is_empty()) {
-            self.run_command(c);
+        // the ELSE of a nested IF belongs to that IF
+        let nested = rest
+            .split_whitespace()
+            .next()
+            .is_some_and(|w| w.eq_ignore_ascii_case("IF"));
+        match rest.to_ascii_uppercase().find(" ELSE").filter(|_| !nested) {
+            Some(i) => {
+                self.branch(&rest[..i], ok, Some(ok));
+                self.decided = None;
+                self.branch(&rest[i + 5..], !ok, None);
+            }
+            None => self.branch(rest, ok, Some(ok)),
         }
     }
 
@@ -343,15 +399,20 @@ impl Idcams<'_, '_> {
             let Some(name) = g.arg(&["NAME"]) else {
                 return 12;
             };
-            let limit = g
-                .arg(&["LIMIT"])
+            let Some(limit) = g
+                .arg(&["LIMIT", "LIM"])
                 .and_then(|l| l.parse().ok())
-                .unwrap_or(255);
+                .filter(|l| *l > 0)
+            else {
+                self.msg("IDC3202I DEFINE GDG NEEDS LIMIT");
+                return 12;
+            };
             (
                 name,
                 EntryKind::Gdg {
                     limit,
-                    scratch: g.has(&["SCRATCH"]),
+                    scratch: g.has(&["SCRATCH", "SCR"]),
+                    empty: g.has(&["EMPTY", "EMP"]),
                     generations: Vec::new(),
                 },
             )
@@ -398,8 +459,20 @@ impl Idcams<'_, '_> {
             Some(Node::Word(w)) => names.push(w.clone()),
             None => return 12,
         }
+        let force = Params(nodes.to_vec()).has(&["FORCE", "FRC"]);
         let mut cc = 0;
         for name in names {
+            if let Some(EntryKind::Gdg { generations, .. }) =
+                self.ctx.env.catalog.get(&name).map(|e| &e.kind)
+                && !generations.is_empty()
+                && !force
+            {
+                self.msg(&format!(
+                    "IDC3211I ENTRY {name} IS NOT EMPTY - FORCE IS REQUIRED"
+                ));
+                cc = 8;
+                continue;
+            }
             match self.ctx.env.catalog.delete(&name) {
                 Ok(_) => self.msg(&format!("IDC0550I ENTRY {name} DELETED")),
                 Err(_) => {
@@ -444,6 +517,11 @@ impl Idcams<'_, '_> {
         let recs: Vec<Vec<u8>> = recs.into_iter().skip(skip).take(count).collect();
         // VSAM output keeps its records (REPRO adds); non-VSAM is rewritten
         let (out_dd, out_dsn) = (p.arg(&["OUTFILE", "OFILE"]), p.arg(&["OUTDATASET", "ODS"]));
+        let add = if p.has(&["REPLACE", "REP"]) {
+            WriteMode::Merge
+        } else {
+            WriteMode::Append
+        };
         let vsam =
             |e: Option<&Entry>| matches!(e.map(|e| &e.kind), Some(EntryKind::Cluster { .. }));
         let result = match (&out_dd, &out_dsn) {
@@ -453,7 +531,7 @@ impl Idcams<'_, '_> {
                         .entry(dd)
                         .and_then(|e| self.ctx.env.catalog.base_of(&e.name)),
                 ) {
-                    WriteMode::Append
+                    add
                 } else {
                     WriteMode::Replace
                 };
@@ -461,7 +539,7 @@ impl Idcams<'_, '_> {
             }
             (None, Some(dsn)) => {
                 let mode = if vsam(self.ctx.env.catalog.base_of(dsn)) {
-                    WriteMode::Append
+                    add
                 } else {
                     WriteMode::Replace
                 };
@@ -510,9 +588,10 @@ impl Idcams<'_, '_> {
             .arg(&["COUNT"])
             .and_then(|s| s.parse().ok())
             .unwrap_or(usize::MAX);
+        let skip = p.arg(&["SKIP"]).and_then(|s| s.parse().ok()).unwrap_or(0);
         let hex = p.has(&["HEX", "DUMP"]);
         let mut n = 0;
-        for r in recs.iter().take(count) {
+        for r in recs.iter().skip(skip).take(count) {
             n += 1;
             if hex {
                 let h: String = r.iter().map(|b| format!("{b:02X}")).collect();
@@ -527,23 +606,27 @@ impl Idcams<'_, '_> {
     }
 
     fn listcat(&mut self, p: &Params) -> i32 {
-        let filter = p.arg(&["ENTRIES", "ENT", "LEVEL", "LVL"]);
-        let lines: Vec<String> = self
-            .ctx
-            .env
-            .catalog
-            .entries()
-            .filter(|e| {
-                filter
-                    .as_ref()
-                    .is_none_or(|f| e.name.starts_with(f.as_str()))
-            })
+        let wanted = p.args(&["ENTRIES", "ENT"]);
+        let level = p.arg(&["LEVEL", "LVL"]).map(|l| l + ".");
+        let entries: Vec<&Entry> = self.ctx.env.catalog.entries().collect();
+        let lines: Vec<String> = entries
+            .iter()
+            .filter(|e| wanted.as_ref().is_none_or(|w| w.contains(&e.name)))
+            .filter(|e| level.as_ref().is_none_or(|l| e.name.starts_with(l)))
             .map(|e| format!("{:<10} ------- {}", kind_name(&e.kind), e.name))
             .collect();
+        let missing: Vec<String> = wanted
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|w| !entries.iter().any(|e| e.name == *w))
+            .collect();
+        for name in &missing {
+            self.msg(&format!("IDC3012I ENTRY {name} NOT FOUND"));
+        }
         for l in lines {
             self.msg(&l);
         }
-        0
+        if missing.is_empty() { 0 } else { 4 }
     }
 }
 
@@ -565,6 +648,8 @@ pub fn run(ctx: &mut StepCtx) -> ProgramResult {
         print,
         lastcc: 0,
         maxcc: 0,
+        groups: Vec::new(),
+        decided: None,
     };
     a.msg("IDCAMS  SYSTEM SERVICES");
     for c in commands(&lines) {

@@ -181,6 +181,7 @@ pub fn compile(module: &Module, triple: &str) -> Result<NativeModule, String> {
         // SSRANGE and NUMCHECK checks are made by the interpreter
         if p.ssrange
             || p.numcheck != 0
+            || p.dispsign_separate
             || p.lp64
             || !p.invocation_storage.is_empty()
             || !p.rerun.is_empty()
@@ -949,17 +950,26 @@ impl Lower<'_, '_> {
             NumUsage::Display => {
                 let (start, end, sign, separate) = display_layout(len, t);
                 let mut acc = self.b.ins().iconst(types::I64, 0);
+                let mut bad = acc;
                 for k in start..end {
                     let byte = self.b.ins().uload8(types::I64, f, base, off + k as i32);
                     let nib = self.b.ins().band_imm(byte, 15);
-                    acc = self.digit(acc, nib);
+                    acc = self.digit(acc, nib, &mut bad);
                 }
+                self.check_digits(bad);
                 if let Some(k) = sign {
                     let byte = self.b.ins().uload8(types::I64, f, base, off + k as i32);
                     let neg = if separate {
-                        self.b.ins().icmp_imm(IntCC::Equal, byte, 0x60)
+                        let minus = self.b.ins().icmp_imm(IntCC::Equal, byte, 0x60);
+                        let plus = self.b.ins().icmp_imm(IntCC::Equal, byte, 0x4E);
+                        let sign = self.b.ins().bor(minus, plus);
+                        let none = self.b.ins().icmp_imm(IntCC::Equal, sign, 0);
+                        self.or_slow(none);
+                        minus
                     } else {
                         let zone = self.b.ins().ushr_imm(byte, 4);
+                        let none = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, zone, 10);
+                        self.or_slow(none);
                         let b = self.b.ins().icmp_imm(IntCC::Equal, zone, 0xB);
                         let d = self.b.ins().icmp_imm(IntCC::Equal, zone, 0xD);
                         self.b.ins().bor(b, d)
@@ -971,22 +981,28 @@ impl Lower<'_, '_> {
                 }
             }
             NumUsage::Packed => {
-                // digits (invalid nibbles modulo 10) and the sign nibble
+                // digits and the sign nibble
                 let mut acc = self.b.ins().iconst(types::I64, 0);
+                let mut bad = acc;
                 let mut neg = None;
                 for k in 0..len as i32 {
                     let byte = self.b.ins().uload8(types::I64, f, base, off + k);
                     let hi = self.b.ins().ushr_imm(byte, 4);
                     let lo = self.b.ins().band_imm(byte, 15);
-                    acc = self.digit(acc, hi);
+                    acc = self.digit(acc, hi, &mut bad);
                     if k + 1 < len as i32 {
-                        acc = self.digit(acc, lo);
-                    } else if t.signed {
-                        let b = self.b.ins().icmp_imm(IntCC::Equal, lo, 0xB);
-                        let d = self.b.ins().icmp_imm(IntCC::Equal, lo, 0xD);
-                        neg = Some(self.b.ins().bor(b, d));
+                        acc = self.digit(acc, lo, &mut bad);
+                    } else {
+                        let none = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, lo, 10);
+                        self.or_slow(none);
+                        if t.signed {
+                            let b = self.b.ins().icmp_imm(IntCC::Equal, lo, 0xB);
+                            let d = self.b.ins().icmp_imm(IntCC::Equal, lo, 0xD);
+                            neg = Some(self.b.ins().bor(b, d));
+                        }
                     }
                 }
+                self.check_digits(bad);
                 match neg {
                     Some(n) => {
                         let m = self.b.ins().ineg(acc);
@@ -1020,16 +1036,22 @@ impl Lower<'_, '_> {
         }
     }
 
-    /// acc * 10 + (nibble modulo 10).
-    fn digit(&mut self, acc: Value, nib: Value) -> Value {
-        let big = self
+    /// acc * 10 + nibble. A nibble above 9 is collected in `bad` (bit 4 and
+    /// up), for the caller to leave the data exception to the interpreter.
+    fn digit(&mut self, acc: Value, nib: Value, bad: &mut Value) -> Value {
+        let over = self.b.ins().iadd_imm(nib, 6);
+        *bad = self.b.ins().bor(*bad, over);
+        let t = self.b.ins().imul_imm(acc, 10);
+        self.b.ins().iadd(t, nib)
+    }
+
+    /// Goes to the slow block when a digit collected in `bad` is not 0-9.
+    fn check_digits(&mut self, bad: Value) {
+        let bad = self
             .b
             .ins()
-            .icmp_imm(IntCC::UnsignedGreaterThanOrEqual, nib, 10);
-        let less = self.b.ins().iadd_imm(nib, -10);
-        let d = self.b.ins().select(big, less, nib);
-        let t = self.b.ins().imul_imm(acc, 10);
-        self.b.ins().iadd(t, d)
+            .icmp_imm(IntCC::UnsignedGreaterThanOrEqual, bad, 16);
+        self.or_slow(bad);
     }
 
     /// Stores an integer in a binary, packed or zoned decimal item; a value

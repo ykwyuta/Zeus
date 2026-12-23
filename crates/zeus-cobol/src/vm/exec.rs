@@ -126,6 +126,9 @@ impl Machine {
         for (k, slot) in using.iter().enumerate() {
             self.instances[i].linkage[*slot as usize] = args.get(k).copied().flatten();
         }
+        // the caller may go on after an abend (HANDLE ABEND of a LINK):
+        // its own programs stay active
+        let callers: Vec<bool> = self.instances.iter().map(|x| x.active).collect();
         self.instances[i].active = true;
         self.instances[i].perform.clear();
         let r = self.run_from(i, true);
@@ -136,8 +139,8 @@ impl Machine {
             Err(e) if e.0 == super::STOP_RUN => Ok(Some(ProgramEnd::StopRun(self.return_code))),
             Err(e) => {
                 // the programs still active ended with the error
-                for inst in &mut self.instances {
-                    inst.active = false;
+                for (n, inst) in self.instances.iter_mut().enumerate() {
+                    inst.active = callers.get(n).copied().unwrap_or(false);
                 }
                 Err(e)
             }

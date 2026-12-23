@@ -21,6 +21,7 @@ pub(super) struct Effective {
     pub block0: bool,
     pub ssrange: bool,
     pub numcheck: u8,
+    pub dispsign_separate: bool,
     pub initcheck: u8,
     pub codepage: Option<u32>,
     pub dynam: bool,
@@ -51,6 +52,7 @@ impl Effective {
             block0: self.block0,
             ssrange: self.ssrange,
             numcheck: self.numcheck,
+            dispsign_separate: self.dispsign_separate,
             initcheck: self.initcheck,
             codepage: self.codepage,
             dynam: self.dynam,
@@ -83,6 +85,7 @@ pub(super) fn parse(text: &str, defaults: &FrontOptions) -> Result<Effective> {
     let mut block0 = defaults.block0;
     let mut ssrange = defaults.ssrange;
     let mut numcheck = defaults.numcheck;
+    let mut dispsign_separate = defaults.dispsign_separate;
     let mut initcheck = defaults.initcheck;
     let mut codepage = defaults.codepage;
     let mut dynam = defaults.dynam;
@@ -201,6 +204,18 @@ pub(super) fn parse(text: &str, defaults: &FrontOptions) -> Result<Effective> {
             ("NOSSRANGE" | "NOSSR", None) => ssrange = false,
             ("NONUMCHECK" | "NONC", None) => numcheck = 0,
             ("NUMCHECK" | "NC", value) => numcheck = parse_numcheck(value.unwrap_or(""))?,
+            ("DISPSIGN" | "DS", Some(v)) => {
+                dispsign_separate = match v.trim().to_ascii_uppercase().as_str() {
+                    "COMPAT" | "C" => false,
+                    "SEP" | "S" => true,
+                    _ => {
+                        return Err(Diag::error(
+                            Default::default(),
+                            "DISPSIGN accepts COMPAT or SEP",
+                        ));
+                    }
+                }
+            }
             ("NOINITCHECK" | "NOIC", None) => initcheck = 0,
             // INITCHECK alone is INITCHECK(LAX) (Programming Guide, INITCHECK)
             ("INITCHECK" | "IC", value) => {
@@ -368,6 +383,7 @@ pub(super) fn parse(text: &str, defaults: &FrontOptions) -> Result<Effective> {
         codepage,
         ssrange,
         numcheck,
+        dispsign_separate,
         initcheck,
         cics,
         dbcs,

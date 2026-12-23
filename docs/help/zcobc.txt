@@ -63,6 +63,9 @@ SOURCE COMPILER OPTIONS
                     keeps WS shared while resetting invocation-local storage.
   LP(32) / LP(64)   Select the Zeus virtual ABI's pointer and index widths.
                     POINTER-32 remains four bytes. LP(64) runs in the VM.
+  DISPSIGN(COMPAT) / DISPSIGN(SEP)
+                    DISPLAY shows a negative number with an overpunched last
+                    digit, or every signed number with a leading + or -.
   >>CALLINTERFACE STATIC | DYNAMIC | DLL
                     Override CALL/SET TO ENTRY linkage until another directive.
                     A bare directive restores the compiler-option defaults.

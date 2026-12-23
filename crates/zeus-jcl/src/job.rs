@@ -117,6 +117,37 @@ fn text_of(rec: &[u8]) -> String {
 }
 
 impl StepCtx<'_> {
+    /// Allocates a data set to a DD name while the step runs (TSO
+    /// ALLOCATE); an allocation of the same name is replaced.
+    pub(crate) fn allocate(&mut self, name: &str, dsn: &str) -> Result<(), String> {
+        let cat = &self.env.catalog;
+        let base = cat
+            .base_of(dsn)
+            .ok_or_else(|| format!("DATA SET {dsn} NOT IN CATALOG"))?;
+        let io = zeus_ds::dd::IoAttributes {
+            dataset_name: Some(dsn.to_string()),
+            ..Default::default()
+        };
+        let dd = Dd {
+            name: name.to_string(),
+            kind: DdKind::Dataset {
+                dsn: dsn.to_string(),
+                member: None,
+            },
+            path: cat.path(&base.name),
+            format: cat.record_format(dsn),
+            io,
+            status: Status::Shr,
+            normal: End::Keep,
+            abnormal: End::Keep,
+            concat: Vec::new(),
+            open_attributes: false,
+        };
+        self.dds.retain(|d| d.name != name);
+        self.dds.push(dd);
+        Ok(())
+    }
+
     pub fn dd(&self, name: &str) -> Option<&Dd> {
         self.dds.iter().find(|d| d.name == name)
     }
@@ -251,9 +282,26 @@ impl StepCtx<'_> {
             {
                 (recfm, lrecl)
             }
+            // variable-length records keep their attributes
+            Some(EntryKind::Sequential { recfm, lrecl })
+                if recfm.format(lrecl) == RecordFormat::Variable =>
+            {
+                (recfm, lrecl.max(max + 4))
+            }
             _ => (Recfm::Fb, max),
         };
         self.set_attributes(&dsn, recfm, lrecl);
+    }
+
+    /// Gives a data set created by this step without DCB attributes these.
+    pub fn open_with(&mut self, dd: &str, recfm: Recfm, lrecl: u32) {
+        if let Some(d) = self.dd(dd)
+            && d.open_attributes
+            && let DdKind::Dataset { dsn, member: None } = &d.kind
+        {
+            let dsn = dsn.clone();
+            self.set_attributes(&dsn, recfm, lrecl);
+        }
     }
 
     /// Sets RECFM / LRECL of a sequential data set.
@@ -326,6 +374,26 @@ fn split_dsn(dsn: &str) -> (String, Option<String>) {
         ),
         _ => (dsn.to_ascii_uppercase(), None),
     }
+}
+
+/// Whether a new data set is partitioned: DSORG=PO, DSNTYPE=LIBRARY or
+/// PDS, or directory blocks in SPACE=(unit,(primary,secondary,blocks)).
+fn partitioned(dd: &Stmt) -> bool {
+    let named = |k: &str| dd.get_str(k).unwrap_or("").to_ascii_uppercase();
+    let dcb = dd.get("DCB").map(Value::items).unwrap_or_default();
+    let blocks = dd
+        .get("SPACE")
+        .map(Value::items)
+        .and_then(|s| s.get(1).map(|q| q.items().get(2).cloned()))
+        .flatten()
+        .and_then(|b| b.as_str().and_then(|b| b.parse::<u32>().ok()));
+    matches!(named("DSORG").as_str(), "PO" | "POU")
+        || matches!(named("DSNTYPE").as_str(), "LIBRARY" | "PDS")
+        || dcb
+            .iter()
+            .filter_map(|v| v.as_str())
+            .any(|v| v.eq_ignore_ascii_case("DSORG=PO"))
+        || blocks.is_some_and(|b| b > 0)
 }
 
 fn disp_of(dd: &Stmt) -> (Status, Option<End>, Option<End>) {
@@ -650,9 +718,13 @@ impl Runner<'_> {
             }
             let (recfm, lrecl) = dcb_of(st, earlier, cat);
             dd.open_attributes = recfm.is_none() || lrecl.is_none();
-            let kind = EntryKind::Sequential {
-                recfm: recfm.unwrap_or(Recfm::Fb),
-                lrecl: lrecl.unwrap_or(80),
+            let (recfm, lrecl) = (recfm.unwrap_or(Recfm::Fb), lrecl.unwrap_or(80));
+            let library = partitioned(st);
+            let kind = if library {
+                dd.open_attributes = false;
+                EntryKind::Partitioned { recfm, lrecl }
+            } else {
+                EntryKind::Sequential { recfm, lrecl }
             };
             match &new_gen {
                 Some((base, g)) => {
@@ -666,7 +738,11 @@ impl Runner<'_> {
                     })
                     .map_err(|e| format!("{dsn}: {e}"))?,
             }
-            std::fs::write(cat.path(&dsn), b"").map_err(|e| e.to_string())?;
+            if library {
+                std::fs::create_dir_all(cat.path(&dsn)).map_err(|e| e.to_string())?;
+            } else {
+                std::fs::write(cat.path(&dsn), b"").map_err(|e| e.to_string())?;
+            }
             // a new data set is deleted at the end unless kept
             dd.normal = normal.unwrap_or(End::Delete);
             dd.abnormal = abnormal.or(normal).unwrap_or(End::Delete);

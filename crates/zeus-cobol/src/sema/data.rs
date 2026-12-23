@@ -1717,6 +1717,8 @@ pub fn build(prog: &ast::Program, settings: &Settings) -> Result<DataModel> {
         let fd = &prog.data.files[fi];
         if let Some(m) = fd.record_max {
             max = max.max(m);
+        } else if recs.is_empty() {
+            max = max.max(report_width(&dm, prog, fd));
         }
         let area_kind = if external {
             let k = dm.external_index(&format!("FILE {}", fd.name), max.max(1));
@@ -2218,6 +2220,31 @@ fn debug_item_entries() -> Vec<DataEntry> {
         e(2, None, Some("X")),
         e(2, Some("DEBUG-CONTENTS"), Some(&contents)),
     ]
+}
+
+/// Record length of a report file that states none: its widest print line.
+fn report_width(
+    dm: &DataModel,
+    prog: &crate::front::ast::Program,
+    fd: &crate::front::ast::FileDescription,
+) -> u32 {
+    let mut width = 0;
+    for (r, rd) in prog.data.reports.iter().enumerate() {
+        if !fd.reports.contains(&rd.name) {
+            continue;
+        }
+        for (i, e) in rd.entries.iter().enumerate() {
+            let column = e.report.as_deref().and_then(|c| c.column);
+            let item = dm
+                .by_name
+                .get(&report_item_name(r, i))
+                .and_then(|v| v.first());
+            if let (Some(column), Some(&id)) = (column, item) {
+                width = width.max(column + dm.items[id].len - 1);
+            }
+        }
+    }
+    width
 }
 
 /// Data name under which entry `i` of report `r` is laid out.

@@ -123,6 +123,9 @@ pub struct ProgramCode {
     /// (numcheck::ZON, PAC, BIN) and ABD; 0 is NONUMCHECK.
     #[serde(default)]
     pub numcheck: u8,
+    /// DISPSIGN(SEP): DISPLAY shows signed numbers with a separate sign.
+    #[serde(default)]
+    pub dispsign_separate: bool,
     #[serde(default)]
     pub dynam: bool,
     #[serde(default)]

@@ -16,7 +16,7 @@ Zeus は、z/OS 向けアプリケーションのソースを Linux／Windows �
 | PL/I | 手続きと再帰、構造体・配列、BASED/DEFINED、PICTURE、ON-unit、ストリーム／レコード I/O、VSAM KSDS、COBOL との相互呼び出し | `zpli` / [対応範囲](docs/proposal/0004-pli-compiler.md) |
 | HLASM | アプリケーション向けアセンブラー、条件付きマクロ、整数・文字・10進演算、再配置、モジュール間リンク、COBOL/PL/I からの呼び出し | `zas` / [対応範囲](docs/proposal/0012-hlasm.md) |
 | JCL | JOB/EXEC/DD、PROC/INCLUDE、シンボル置換、COND/IF、DISP、GDG、一時データセット、連結、コンパイル・リンク・実行 | `zjob` / [ガイド](docs/help/zjob.txt) |
-| バッチユーティリティ | IEFBR14、IEBGENER、IDCAMS、SORT、IKJEFT01、DSN RUN PROGRAM などのアプリケーション向け機能 | `zjob` / [実装と残件](docs/proposal/0007-remaining-work.md) |
+| バッチユーティリティ | IEFBR14、IEBGENER（編集を含む）、IEBCOPY、IDCAMS、SORT（OUTFIL を含む）、ICETOOL、IKJEFT01、DSN RUN PROGRAM などのアプリケーション向け機能 | `zjob` / [実装と残件](docs/proposal/0007-remaining-work.md) |
 | データセット・テープ | ホストファイルによる順次／相対／キー付きデータ、代替索引、カタログ。COBOL の物理ブロック、RESERVE、AWSTAPE 仮想テープ | `zjob catalog` / [媒体の形式と制約](docs/proposal/0016-cobol-physical-tape-recursion.md) |
 | CICS・3270 | EXEC CICS、BMS、COMMAREA、チャネル／コンテナー、ファイル更新・回復、スクリプト駆動、TN3270/TN3270E、TLS、プリンター | `zcics`、`zbms` / [ガイド](docs/help/zcics.txt) |
 | SQL | EXEC SQL、ホスト変数・標識変数、カーソル、SQLCA、WHENEVERによるエラー・警告・検索終了の分岐、コミット／ロールバック。Db2 または PostgreSQL を使用 | [外部サービス](#外部サービス) |

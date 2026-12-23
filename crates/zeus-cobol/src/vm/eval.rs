@@ -319,6 +319,7 @@ impl Machine {
                 if flags != 0 {
                     self.numcheck(cur, flags, &ty, a, l)?;
                 }
+                decimal_operand(&ty, &self.mem[a..a + l])?;
                 d::value_of(&ty, &self.mem[a..a + l])
             }
             Ex::LengthOf(loc) => {
@@ -384,7 +385,13 @@ impl Machine {
             Src::Fig(f) => Val::Fig(*f),
             Src::All(p) => Val::All(p.clone()),
             Src::Num(e) => {
-                if matches!(e, Ex::LengthOf(_) | Ex::AddressOf(_)) {
+                // LENGTH OF and the LENGTH functions are nine-digit integers
+                if matches!(
+                    e,
+                    Ex::LengthOf(_)
+                        | Ex::AddressOf(_)
+                        | Ex::Func(crate::zir::Func::Length | crate::zir::Func::ByteLength, _)
+                ) {
                     let lp64 = self.instances[cur].code.lp64;
                     let mut bytes = vec![0; if lp64 { 8 } else { 4 }];
                     binary::write(&mut bytes, self.eval_ex(cur, e)?.coef);
@@ -555,9 +562,9 @@ impl Machine {
             Val::Item(DataType::Index, b) => int_digits(Dec::new(binary::read(b, true), 0)),
             Val::Item(DataType::Float { long }, b) => {
                 let picture = if *long {
-                    "-9.9999999999999999E+99"
+                    "-.99999999999999999E-99"
                 } else {
-                    "-9.99999999E+99"
+                    "-.99999999E-99"
                 };
                 let mut out = vec![0; picture.len()];
                 crate::numeric::external::encode(
@@ -585,6 +592,36 @@ impl Machine {
 
     /// Bytes shown by DISPLAY.
     pub(super) fn display_bytes(&self, _cur: usize, v: &Val) -> RResult<Vec<u8>> {
+        if let Val::Item(DataType::Numeric(t), b) = v
+            && t.signed
+            && self.instances[_cur].code.dispsign_separate
+            && !matches!(
+                t.sign,
+                crate::zir::SignPos::LeadingSeparate | crate::zir::SignPos::TrailingSeparate
+            )
+        {
+            // DISPSIGN(SEP): a separate leading sign before the digits
+            // (Programming Guide, DISPSIGN)
+            let negative = d::value_of(&DataType::Numeric(*t), b) < Dec::ZERO;
+            let plain = Val::Item(
+                DataType::Numeric(crate::zir::NumType {
+                    signed: false,
+                    ..*t
+                }),
+                if matches!(t.usage, NumUsage::Binary | NumUsage::Native) && negative {
+                    let mut magnitude = vec![0; b.len()];
+                    binary::write(&mut magnitude, -binary::read(b, true));
+                    magnitude
+                } else {
+                    stored_digits(t, b)
+                        .filter(|_| t.usage == NumUsage::Display)
+                        .unwrap_or_else(|| b.clone())
+                },
+            );
+            let mut out = vec![if negative { 0x60 } else { 0x4E }];
+            out.extend(self.display_bytes(_cur, &plain)?);
+            return Ok(out);
+        }
         Ok(match v {
             Val::Item(ty, b) if ty.is_national() => d::display_of(b),
             Val::Item(DataType::Numeric(t), b) => match t.usage {
@@ -689,6 +726,11 @@ impl Machine {
             }
         }
         let ty = self.loc_type(cur, dst);
+        if let Val::Item(source, bytes) = v
+            && (ty.is_numeric() || matches!(ty, DataType::NumericEdited { .. }))
+        {
+            decimal_operand(source, bytes)?;
+        }
         let mut out = self.mem[a..a + l].to_vec();
         if desc.right_justify
             && dst.refmod.is_none()
@@ -1669,6 +1711,46 @@ pub fn move_into(v: &Val, ty: &DataType, out: &mut [u8]) {
     }
 }
 
+/// Ends the run unit with S0C7 when a decimal operand holds no number.
+pub(super) fn decimal_operand(ty: &DataType, bytes: &[u8]) -> RResult<()> {
+    if d::is_data_exception(ty, bytes) {
+        return super::err(format!("{}S0C7", super::le::ABEND));
+    }
+    Ok(())
+}
+
+/// The digits of a zoned or packed item as they stand, each with the zone F:
+/// what MVC or UNPK followed by OI leaves in an alphanumeric item.
+fn stored_digits(t: &crate::zir::NumType, bytes: &[u8]) -> Option<Vec<u8>> {
+    if t.scale < 0 {
+        return None;
+    }
+    match t.usage {
+        NumUsage::Packed => {
+            let mut digits: Vec<u8> = packed::nibbles(bytes).map(|n| 0xF0 | n).collect();
+            digits.pop();
+            Some(digits.split_off(digits.len().checked_sub(t.digits as usize)?))
+        }
+        NumUsage::Display => {
+            use zoned::SignPosition::*;
+            let mut digits = bytes.to_vec();
+            match d::sign_position(t) {
+                TrailingSeparate => {
+                    digits.pop();
+                }
+                LeadingSeparate => {
+                    digits.remove(0);
+                }
+                TrailingOverpunch if t.signed => *digits.last_mut()? |= 0xF0,
+                LeadingOverpunch if t.signed => *digits.first_mut()? |= 0xF0,
+                _ => {}
+            }
+            Some(digits)
+        }
+        _ => None,
+    }
+}
+
 fn numeric_val(v: &Val) -> Dec {
     match v {
         Val::Item(ty, b) => d::value_of(ty, b),
@@ -1692,7 +1774,13 @@ pub(super) fn utf8_source(v: &Val) -> Vec<u8> {
 /// Source bytes for an alphanumeric receiving item.
 fn alnum_source(v: &Val) -> Vec<u8> {
     match v {
-        Val::Item(DataType::Numeric(t), b) => {
+        // Data that is not a number moves as it is stored.
+        Val::Item(ty @ DataType::Numeric(t), b) => {
+            if (t.usage == NumUsage::Display || d::is_data_exception(ty, b))
+                && let Some(digits) = stored_digits(t, b)
+            {
+                return digits;
+            }
             // A numeric integer moves as unsigned display digits.
             let x = d::value_of(&DataType::Numeric(*t), b);
             let raw = d::to_raw(x, t.scale.min(0).max(t.scale), false);
