@@ -298,6 +298,9 @@ fn same_single_file_and_optional_words_keep_file_behavior() {
     let source = "ID DIVISION.\nPROGRAM-ID. T.\nENVIRONMENT DIVISION.\nINPUT-OUTPUT SECTION.\nFILE-CONTROL.\nSELECT F ASSIGN TO SORTFILE.\nI-O-CONTROL.\nSAME SORT F.\nDATA DIVISION.\nFILE SECTION.\nSD F.\n01 R PIC XX.\nPROCEDURE DIVISION.\nSTOP RUN.";
     compile(source).unwrap();
     compile(&source.replace("SAME SORT F", "SAME SORT-MERGE AREA F")).unwrap();
+    // a sort file may share its record area (CCVS85 ST131A, SG204A)
+    compile(&source.replace("SAME SORT F", "SAME RECORD AREA F")).unwrap();
+    assert!(compile(&source.replace("SAME SORT F", "SAME AREA F")).is_err());
     let multiple = source
         .replace("SD F", "FD F")
         .replace("SAME SORT F", "MULTIPLE FILE F POSITION 1");

@@ -133,17 +133,21 @@ jobs:
         run: >
           target/release/zeus-ccvs extract --newcob .cache/ccvs85/newcob.val
           --out work/suite --verify ccvs85/extract-manifest.txt
+      # zeus-ccvs ends with 1 when a program has failing tests (or, for the
+      # flagging programs, no tests at all) and with 2 when the harness fails
       - name: Run with GnuCOBOL
-        run: target/release/zeus-ccvs run --suite work/suite --toolchain gnucobol --out work/gnucobol.json > /dev/null
+        run: |
+          target/release/zeus-ccvs run --suite work/suite --toolchain gnucobol --out work/gnucobol.json > /dev/null || [ $? -eq 1 ]
       - name: Extract suite for zcobc (EBCDIC native collating sequence)
         run: >
           target/release/zeus-ccvs extract --newcob .cache/ccvs85/newcob.val
           --overlay ccvs85/exec85-zeus.conf --out work/suite-zeus
       - name: Run with zcobc
-        run: target/release/zeus-ccvs run --suite work/suite-zeus --toolchain zeus --out work/zeus.json > /dev/null
+        run: |
+          target/release/zeus-ccvs run --suite work/suite-zeus --toolchain zeus --out work/zeus.json > /dev/null || [ $? -eq 1 ]
       - name: Run as native executables (machine code)
         run: |
-          target/release/zeus-ccvs run --suite work/suite-zeus --toolchain zeus-native --work work/run-native --out work/zeus-native.json > /dev/null
+          target/release/zeus-ccvs run --suite work/suite-zeus --toolchain zeus-native --work work/run-native --out work/zeus-native.json > /dev/null || [ $? -eq 1 ]
           python3 - <<'PY'
           import json
           def flat(f):

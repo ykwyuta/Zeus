@@ -1449,7 +1449,9 @@ pub fn build(prog: &ast::Program, settings: &Settings) -> Result<DataModel> {
                 if !prog.env.files.iter().any(|f| &f.name == name)
                     || !local.insert(name)
                     || fd.external
-                    || (kind != "SORT" && (!seen.insert(name) || fd.sort))
+                    // a sort file may share its record area, not SAME AREA
+                    || (kind != "SORT" && !seen.insert(name))
+                    || (kind == "AREA" && fd.sort)
                     || (kind == "SORT" && fd.sort && !seen.insert(name))
                 {
                     return Err(Diag::error(
