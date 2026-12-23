@@ -160,8 +160,8 @@ pub(super) struct PrintLine {
 /// are used"; with both, machine control characters).
 ///
 /// ASA characters (DFSMS Macro Instructions for Data Sets, ISO/ANSI
-/// control characters) act before printing: blank 1 line, 0 2 lines,
-/// - 3 lines, + no spacing, 1 skip to channel 1. Machine characters act
+/// control characters) act before printing: blank 1 line, 0 2 lines, `-` 3
+/// lines, `+` no spacing, 1 skip to channel 1. Machine characters act
 /// after printing (X'01' print only, X'09'/X'11'/X'19' space 1-3 lines,
 /// X'89' skip to channel 1) or immediately without printing (X'0B'/X'13'/
 /// X'1B' space 1-3 lines, X'8B' skip to channel 1).

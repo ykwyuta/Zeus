@@ -301,15 +301,23 @@ fn num_of(m: &Machine, a: &Area) -> i64 {
         .map_or(0, |d| d.coef as i64)
 }
 
-/// Stores a result value in a host variable; false: a NULL without an
-/// indicator variable.
-fn store(m: &mut Machine, area: &Area, varchar: bool, ind: Option<&Area>, v: &Value) -> bool {
+/// Stores a result value in a host variable. The error is the SQLCODE and
+/// SQLSTATE: -305 for a NULL without an indicator variable, -304 for a number
+/// whose integer part does not fit.
+fn store(
+    m: &mut Machine,
+    area: &Area,
+    varchar: bool,
+    ind: Option<&Area>,
+    v: &Value,
+) -> Result<(), (i32, &'static str)> {
     if let Some(i) = ind {
         let n = if matches!(v, Value::Null) { -1 } else { 0 };
         store_int(m, i, n);
     }
     let text = match v {
-        Value::Null => return ind.is_some(),
+        Value::Null if ind.is_some() => return Ok(()),
+        Value::Null => return Err((-305, "22002")),
         Value::Int(i) => i.to_string(),
         Value::Dec(s) => s.clone(),
         Value::Float(f) => format!("{f}"),
@@ -317,7 +325,7 @@ fn store(m: &mut Machine, area: &Area, varchar: bool, ind: Option<&Area>, v: &Va
         Value::Bytes(b) => {
             let n = b.len().min(area.len);
             m.storage_mut()[area.addr..area.addr + n].copy_from_slice(&b[..n]);
-            return true;
+            return Ok(());
         }
     };
     let mem = &mut m.storage_mut()[area.addr..area.addr + area.len];
@@ -326,7 +334,7 @@ fn store(m: &mut Machine, area: &Area, varchar: bool, ind: Option<&Area>, v: &Va
         let n = e.len().min(mem.len() - 2);
         mem[..2].copy_from_slice(&(n as u16).to_be_bytes());
         mem[2..2 + n].copy_from_slice(&e[..n]);
-        return true;
+        return Ok(());
     }
     match &area.ty {
         DataType::Numeric(t) => {
@@ -337,7 +345,16 @@ fn store(m: &mut Machine, area: &Area, varchar: bool, ind: Option<&Area>, v: &Va
             if t.usage == NumUsage::Binary {
                 t.usage = NumUsage::Native;
             }
+            let before = mem.to_vec();
             data::store_num(&t, mem, d, false);
+            let whole = |d: Dec| {
+                d.rescale(0, zeus_decimal::Rounding::Truncate)
+                    .map(|d| d.coef.unsigned_abs())
+            };
+            if whole(d) != whole(data::num_value(&t, mem)) {
+                mem.copy_from_slice(&before);
+                return Err((-304, "22003"));
+            }
         }
         DataType::Float { .. } => {
             let f: f64 = text.trim().parse().unwrap_or(0.0);
@@ -353,7 +370,7 @@ fn store(m: &mut Machine, area: &Area, varchar: bool, ind: Option<&Area>, v: &Va
             data::move_alnum(&e, mem, false);
         }
     }
-    true
+    Ok(())
 }
 
 fn store_int(m: &mut Machine, a: &Area, v: i64) {
@@ -830,16 +847,17 @@ impl Db2Host {
         if row.len() > range.len() {
             warn[0] = b'W';
             warn[3] = b'W';
+            ca.sqlstate = "01503".into();
         }
         for (j, k) in range.enumerate() {
             let (Some((a, i)), Some(v)) = (call.host.get(k), row.get(j)) else {
                 continue;
             };
             let vc = call.host_varchar.get(k).copied().unwrap_or(false);
-            if !store(m, a, vc, i.as_ref(), v) {
+            if let Err((sqlcode, sqlstate)) = store(m, a, vc, i.as_ref(), v) {
                 return SqlCa {
-                    sqlcode: -305,
-                    sqlstate: "22002".into(),
+                    sqlcode,
+                    sqlstate: sqlstate.into(),
                     ..SqlCa::default()
                 };
             }
@@ -1153,12 +1171,32 @@ mod tests {
             ty: num(NumUsage::Binary, 4, 0),
         };
         for value in [12345, -12345, 32767, -32768] {
-            assert!(store(&mut machine, &area, false, None, &Value::Int(value)));
+            assert!(store(&mut machine, &area, false, None, &Value::Int(value)).is_ok());
             assert_eq!(
                 i16::from_be_bytes(machine.storage()[addr..addr + 2].try_into().unwrap()),
                 value as i16
             );
         }
+    }
+
+    #[test]
+    fn a_number_that_does_not_fit_is_304_and_leaves_the_variable() {
+        let mut machine = Machine::new(vec![]);
+        let addr = machine.getmain(2, 0);
+        let area = Area {
+            addr,
+            len: 2,
+            ty: num(NumUsage::Packed, 3, 1),
+        };
+        let mut put = |v: &str| store(&mut machine, &area, false, None, &Value::Dec(v.into()));
+        // a longer fraction is cut off without a message
+        assert_eq!(put("12.39"), Ok(()));
+        assert_eq!(put("123.4"), Err((-304, "22003")));
+        assert_eq!(
+            store(&mut machine, &area, false, None, &Value::Null),
+            Err((-305, "22002"))
+        );
+        assert_eq!(machine.storage()[addr..addr + 2], [0x12, 0x3C]);
     }
 
     #[test]

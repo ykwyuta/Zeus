@@ -77,7 +77,14 @@ pub fn compile_file(path: &Path, opts: &Options) -> (i32, Compiled) {
     {
         Ok(p) => p,
         Err(m) => {
-            let d = lexer::Diag::error(lexer::Pos { file: 0, line: 1, col: 0 }, m);
+            let d = lexer::Diag::error(
+                lexer::Pos {
+                    file: 0,
+                    line: 1,
+                    col: 0,
+                },
+                m,
+            );
             return (
                 12,
                 Compiled {
@@ -290,7 +297,8 @@ pub fn run_in(
 fn linedir_check(path: &Path, process: &[String]) -> Option<lexer::Diag> {
     let text = std::fs::read_to_string(path).ok()?;
     let linedir = process.iter().any(|l| {
-        l.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "LINEDIR")
+        l.split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| w == "LINEDIR")
     });
     for (n, line) in text.lines().enumerate() {
         let pos = lexer::Pos {

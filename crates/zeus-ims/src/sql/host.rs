@@ -262,7 +262,17 @@ fn fetch_row(
             if t.usage == NumUsage::Binary {
                 t.usage = NumUsage::Native;
             }
-            if data::store_num(&t, &mut buffer, d, false) {
+            // A binary host variable takes every value its storage holds,
+            // whatever its PICTURE says, so the size error of store_num (which
+            // uses the PICTURE) does not decide: the stored value does.
+            data::store_num(&t, &mut buffer, d, false);
+            let whole = |d: Dec| {
+                d.rescale(0, zeus_decimal::Rounding::Truncate)
+                    .map(|d| d.coef)
+            };
+            let stored = whole(data::num_value(&t, &buffer));
+            let wanted = whole(d).map(|n| if t.signed { n } else { n.abs() });
+            if wanted.is_none() || stored != wanted {
                 return Err(error("22003", "numeric host variable overflow"));
             }
         } else if matches!(area.ty, DataType::Float { .. }) {

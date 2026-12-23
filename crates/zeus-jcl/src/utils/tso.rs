@@ -6,8 +6,14 @@
 //! The Db2 sample programs DSNTIAD, DSNTEP2 and DSNTEP4 run the SQL
 //! statements of SYSIN; other programs are COBOL programs of the step's
 //! libraries. The Db2 server is the one named by ZEUS_DB2.
+//!
+//! TSO commands: CALL, ALLOCATE and FREE, LISTDS [MEMBERS], LISTCAT
+//! ENTRIES, RENAME and DELETE of data sets and members. Operands that
+//! are not known are refused; names are taken as fully qualified.
 
 use std::io::Write;
+
+use zeus_ds::catalog::{Entry, EntryKind, Recfm};
 
 use crate::job::{Outcome, ProgramResult, StepCtx};
 
@@ -56,6 +62,320 @@ fn operand(cmd: &str, key: &str) -> Option<String> {
     Some(rest[..end].trim().trim_matches('\'').to_string())
 }
 
+/// `KEY(value)` and `KEY` operands; quotes around a value are kept.
+fn keywords(s: &str) -> Vec<(String, Option<String>)> {
+    let mut out = Vec::new();
+    let c: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < c.len() {
+        if c[i].is_whitespace() || c[i] == ',' {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < c.len() && !c[i].is_whitespace() && c[i] != '(' {
+            i += 1;
+        }
+        let key: String = c[start..i].iter().collect();
+        let mut value = None;
+        if c.get(i) == Some(&'(') {
+            let from = i + 1;
+            let mut depth = 0;
+            while i < c.len() {
+                match c[i] {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                i += 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            let to = if depth == 0 { i - 1 } else { i };
+            value = Some(c[from..to].iter().collect::<String>().trim().to_string());
+        }
+        out.push((key.to_ascii_uppercase(), value));
+    }
+    out
+}
+
+/// A data set name without its quotes: the name and the member.
+fn data_set(s: &str) -> (String, Option<String>) {
+    let s = s.trim().trim_matches('\'').to_ascii_uppercase();
+    match s.strip_suffix(')').and_then(|s| s.split_once('(')) {
+        Some((n, m)) => (n.trim().to_string(), Some(m.trim().to_string())),
+        None => (s, None),
+    }
+}
+
+/// Allocations made by ALLOCATE: DD name, data set, deleted by FREE.
+type Allocations = Vec<(String, String, bool)>;
+
+/// ALLOCATE DATASET(name) [FILE(dd)] NEW|OLD|SHR|MOD ...
+fn allocate(ctx: &mut StepCtx, held: &mut Allocations, operands: &str) -> Result<(), String> {
+    const KNOWN: [&str; 26] = [
+        "DATASET",
+        "DSNAME",
+        "DA",
+        "DSN",
+        "FILE",
+        "DDNAME",
+        "FI",
+        "DD",
+        "NEW",
+        "OLD",
+        "SHR",
+        "MOD",
+        "CATALOG",
+        "KEEP",
+        "DELETE",
+        "SPACE",
+        "TRACKS",
+        "CYLINDERS",
+        "BLOCK",
+        "RECFM",
+        "LRECL",
+        "BLKSIZE",
+        "DSORG",
+        "DIR",
+        "REUSE",
+        "UNCATALOG",
+    ];
+    let words = keywords(operands);
+    if let Some((k, _)) = words.iter().find(|(k, _)| !KNOWN.contains(&k.as_str())) {
+        return Err(format!("IKJ56712I INVALID KEYWORD, {k}"));
+    }
+    let value = |keys: &[&str]| {
+        words
+            .iter()
+            .find(|(k, _)| keys.contains(&k.as_str()))
+            .and_then(|(_, v)| v.clone())
+    };
+    let has = |key: &str| words.iter().any(|(k, _)| k == key);
+    let (dsn, member) = data_set(
+        &value(&["DATASET", "DSNAME", "DA", "DSN"]).ok_or("IKJ56701I MISSING DATA SET NAME")?,
+    );
+    if member.is_some() {
+        return Err("IKJ56712I ALLOCATE OF A MEMBER IS NOT SUPPORTED".into());
+    }
+    let cat = &mut ctx.env.catalog;
+    let exists = cat.get(&dsn).is_some();
+    if has("NEW") && exists {
+        return Err(format!(
+            "IKJ56893I DATA SET {dsn} NOT ALLOCATED, IT ALREADY EXISTS"
+        ));
+    }
+    if !exists && !has("NEW") && !has("MOD") {
+        return Err(format!("IKJ56228I DATA SET {dsn} NOT IN CATALOG"));
+    }
+    if !exists {
+        let number = |k: &str| value(&[k]).and_then(|v| v.parse::<u32>().ok());
+        let recfm: String = value(&["RECFM"])
+            .unwrap_or("FB".into())
+            .chars()
+            .filter(|c| c.is_alphabetic())
+            .collect();
+        let recfm = Recfm::parse(&recfm).ok_or("IKJ56712I INVALID KEYWORD, RECFM")?;
+        let lrecl = number("LRECL").unwrap_or(80);
+        let library = number("DIR").is_some_and(|d| d > 0)
+            || value(&["DSORG"]).is_some_and(|d| d.eq_ignore_ascii_case("PO"));
+        let kind = if library {
+            EntryKind::Partitioned { recfm, lrecl }
+        } else {
+            EntryKind::Sequential { recfm, lrecl }
+        };
+        cat.define(Entry {
+            name: dsn.clone(),
+            kind,
+        })
+        .map_err(|e| format!("{dsn}: {e}"))?;
+        let path = cat.path(&dsn);
+        if library {
+            std::fs::create_dir_all(&path)
+        } else {
+            std::fs::write(&path, b"")
+        }
+        .map_err(|e| format!("{dsn}: {e}"))?;
+        cat.save().map_err(|e| e.to_string())?;
+    }
+    let dd = value(&["FILE", "DDNAME", "FI", "DD"])
+        .unwrap_or_else(|| format!("SYS{:05}", held.len() + 1))
+        .to_ascii_uppercase();
+    ctx.allocate(&dd, &dsn)?;
+    held.retain(|h| h.0 != dd);
+    held.push((dd, dsn, has("DELETE") || has("UNCATALOG")));
+    Ok(())
+}
+
+/// FREE FILE(dd) | DATASET(name) | ALL [DELETE]
+fn free(ctx: &mut StepCtx, held: &mut Allocations, operands: &str) -> Result<(), String> {
+    let words = keywords(operands);
+    let value = |keys: &[&str]| {
+        words
+            .iter()
+            .find(|(k, _)| keys.contains(&k.as_str()))
+            .and_then(|(_, v)| v.as_deref())
+            .map(|v| data_set(v).0)
+    };
+    let dsn = value(&["DATASET", "DSNAME", "DA", "DSN"]);
+    let dd = value(&["FILE", "DDNAME", "FI", "DD"]);
+    let has = |key: &str| words.iter().any(|(k, _)| k == key);
+    if dsn.is_none() && dd.is_none() && !has("ALL") {
+        return Err("IKJ56701I MISSING DATA SET NAME OR FILE NAME".into());
+    }
+    let (freed, kept): (Allocations, Allocations) = std::mem::take(held)
+        .into_iter()
+        .partition(|h| has("ALL") || Some(&h.0) == dd.as_ref() || Some(&h.1) == dsn.as_ref());
+    *held = kept;
+    if freed.is_empty() {
+        return Err("IKJ56247I NOT FREED, IS NOT ALLOCATED".into());
+    }
+    for (dd, dsn, delete) in freed {
+        ctx.dds.retain(|d| d.name != dd);
+        if delete || has("DELETE") {
+            let _ = ctx.env.catalog.delete(&dsn);
+            let _ = ctx.env.catalog.save();
+        }
+    }
+    Ok(())
+}
+
+/// LISTDS, LISTCAT ENTRIES, RENAME and DELETE. Returns the lines to
+/// print and the return code.
+fn data_set_command(ctx: &mut StepCtx, verb: &str, operands: &str) -> (Vec<String>, i32) {
+    let words: Vec<&str> = operands.split_whitespace().collect();
+    let refuse = |m: String| (vec![m], 12);
+    let Some(first) = words.first() else {
+        return refuse("IKJ56701I MISSING DATA SET NAME".into());
+    };
+    let cat = &mut ctx.env.catalog;
+    if verb.starts_with("LISTC") {
+        let words = keywords(operands);
+        let entries = words
+            .iter()
+            .find(|(k, _)| matches!(k.as_str(), "ENTRIES" | "ENT" | "ENTRY"));
+        let Some((_, Some(names))) = entries else {
+            return refuse("IKJ56500I LISTCAT WITHOUT ENTRIES IS NOT SUPPORTED".into());
+        };
+        let (mut out, mut rc) = (Vec::new(), 0);
+        for name in names.split([' ', ',']).filter(|n| !n.is_empty()) {
+            let (name, _) = data_set(name);
+            if cat.get(&name).is_some() {
+                out.push(format!("NONVSAM ------- {name}"));
+            } else {
+                out.push(format!("IDC3012I ENTRY {name} NOT FOUND"));
+                rc = 4;
+            }
+        }
+        return (out, rc);
+    }
+    let (dsn, member) = data_set(first);
+    let Some(kind) = cat.get(&dsn).map(|e| e.kind.clone()) else {
+        let rc = if verb == "DELETE" { 8 } else { 12 };
+        return (vec![format!("IKJ58503I DATA SET {dsn} NOT IN CATALOG")], rc);
+    };
+    let path = cat.path(&dsn);
+    let library = matches!(kind, EntryKind::Partitioned { .. });
+    if member.is_some() && !library {
+        return refuse("IKJ58506I DATA SET IS NOT PARTITIONED".into());
+    }
+    let missing = |m: &str| refuse(format!("IKJ58012I MEMBER {m} NOT FOUND IN {dsn}"));
+    match (verb, member) {
+        ("DELETE", Some(m)) => match std::fs::remove_file(path.join(&m)) {
+            Ok(()) => (Vec::new(), 0),
+            Err(_) => missing(&m),
+        },
+        ("DELETE", None) => {
+            let done = cat.delete(&dsn).and_then(|_| cat.save());
+            match done {
+                Ok(()) => (vec![format!("IDC0550I ENTRY (A) {dsn} DELETED")], 0),
+                Err(e) => refuse(format!("{dsn}: {e}")),
+            }
+        }
+        ("RENAME", member) => {
+            if words.len() != 2 {
+                return refuse(match words.get(2) {
+                    Some(w) => format!("IKJ56712I INVALID KEYWORD, {w}"),
+                    None => "IKJ56701I MISSING NEW NAME".into(),
+                });
+            }
+            if let Some(m) = member {
+                let new = words[1].trim_matches(['(', ')', '\'']).to_ascii_uppercase();
+                if !path.join(&m).exists() {
+                    return missing(&m);
+                }
+                if path.join(&new).exists() {
+                    return refuse(format!("IKJ58013I MEMBER {new} ALREADY EXISTS IN {dsn}"));
+                }
+                return match std::fs::rename(path.join(&m), path.join(&new)) {
+                    Ok(()) => (Vec::new(), 0),
+                    Err(e) => refuse(format!("{m}: {e}")),
+                };
+            }
+            if !matches!(
+                kind,
+                EntryKind::Sequential { .. } | EntryKind::Partitioned { .. }
+            ) {
+                return refuse(format!("IKJ58509I DATA SET {dsn} NOT RENAMED"));
+            }
+            let (new, _) = data_set(words[1]);
+            let defined = cat.define(Entry {
+                name: new.clone(),
+                kind,
+            });
+            if defined.is_err() {
+                return refuse(format!(
+                    "IKJ58509I DATA SET {new} NOT RENAMED, IT ALREADY EXISTS"
+                ));
+            }
+            if path.exists()
+                && let Err(e) = std::fs::rename(&path, cat.path(&new))
+            {
+                let _ = cat.delete_entry_only(&new);
+                return refuse(format!("{dsn}: {e}"));
+            }
+            let _ = cat.delete_entry_only(&dsn);
+            let _ = cat.save();
+            (Vec::new(), 0)
+        }
+        (_, _) => {
+            // LISTDS
+            let mut rc = 0;
+            let mut out = vec![dsn.clone(), "--RECFM-LRECL-BLKSIZE-DSORG".into()];
+            out.push(match &kind {
+                EntryKind::Sequential { recfm, lrecl } => {
+                    format!("  {recfm:?} {lrecl} **NONE** PS").to_ascii_uppercase()
+                }
+                EntryKind::Partitioned { recfm, lrecl } => {
+                    format!("  {recfm:?} {lrecl} **NONE** PO").to_ascii_uppercase()
+                }
+                _ => "  **NONE** **NONE** **NONE** VSAM".into(),
+            });
+            for w in &words[1..] {
+                if !w.to_ascii_uppercase().starts_with("MEMBER") {
+                    out.push(format!("IKJ56500I LISTDS {w} IS NOT SUPPORTED"));
+                    rc = 12;
+                } else if library {
+                    out.push("--MEMBERS--".into());
+                    let mut members: Vec<String> = std::fs::read_dir(&path)
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect();
+                    members.sort_by_key(|m| zeus_cobol::ebcdic::encode(m));
+                    out.extend(members.into_iter().map(|m| format!("  {m}")));
+                } else {
+                    out.push("IKJ58506I DATA SET IS NOT PARTITIONED".into());
+                    rc = 12;
+                }
+            }
+            (out, rc)
+        }
+    }
+}
+
 pub fn run(
     program: &str,
     ctx: &mut StepCtx,
@@ -68,6 +388,9 @@ pub fn run(
         .sysout("SYSTSPRT")
         .map_err(|e| Outcome::JclError(e.to_string()))?;
     let mut rc = 0;
+    // between DSN and END the commands are those of Db2
+    let mut dsn = false;
+    let mut held = Allocations::new();
     let _ = writeln!(out, "{program}: TSO commands");
     for cmd in commands(&input) {
         let _ = writeln!(out, "READY\n{cmd}");
@@ -76,8 +399,52 @@ pub fn run(
             .next()
             .unwrap_or("")
             .to_ascii_uppercase();
+        let operands = cmd[verb.len()..].trim();
         match verb.as_str() {
-            "DSN" | "END" | "FREE" | "BIND" | "REBIND" => {}
+            "DSN" => dsn = true,
+            "END" => dsn = false,
+            "BIND" | "REBIND" => {}
+            "FREE" if dsn => {}
+            "ALLOCATE" | "ALLOC" | "FREE" => {
+                let done = if verb == "FREE" {
+                    free(ctx, &mut held, operands)
+                } else {
+                    allocate(ctx, &mut held, operands)
+                };
+                if let Err(e) = done {
+                    let _ = writeln!(out, "{e}");
+                    rc = rc.max(12);
+                }
+            }
+            "LISTDS" | "LISTD" | "LISTCAT" | "LISTC" | "RENAME" | "DELETE" => {
+                let (lines, c) = data_set_command(ctx, &verb, operands);
+                for l in lines {
+                    let _ = writeln!(out, "{l}");
+                }
+                rc = rc.max(c);
+            }
+            "CALL" => {
+                // CALL 'library(program)' 'parameter', CALL *(program)
+                let end = match operands.strip_prefix('\'') {
+                    Some(rest) => rest.find('\'').map(|e| e + 2),
+                    None => operands.find(' '),
+                }
+                .unwrap_or(operands.len());
+                let (lib, member) = data_set(&operands[..end]);
+                let parm = operands[end..].trim();
+                let p = member.unwrap_or_else(|| "TEMPNAME".into());
+                let mut libs = libs.to_vec();
+                if lib != "*" {
+                    libs.insert(0, ctx.env.catalog.path(&lib));
+                }
+                ctx.parm = parm
+                    .strip_prefix('\'')
+                    .and_then(|x| x.strip_suffix('\''))
+                    .unwrap_or("")
+                    .replace("\'\'", "'");
+                let c = crate::job::run_cobol(ctx, &p, &libs, job, step)?;
+                rc = rc.max(c);
+            }
             "RUN" => {
                 let Some(p) = operand(&cmd, "PROGRAM") else {
                     let _ = writeln!(out, "DSNE118E PROGRAM NOT SPECIFIED");

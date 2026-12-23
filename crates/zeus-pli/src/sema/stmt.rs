@@ -462,7 +462,15 @@ impl Compiler {
             let mut stmts = Vec::new();
             for t in &targets {
                 let Target::Ref(t) = t else { continue };
-                self.expand_struct_assign(t, src.as_ref(), value, by_name, across, pos, &mut stmts)?;
+                self.expand_struct_assign(
+                    t,
+                    src.as_ref(),
+                    value,
+                    by_name,
+                    across,
+                    pos,
+                    &mut stmts,
+                )?;
             }
             let id = self.new_list_id();
             let line = pos.line;
@@ -503,6 +511,7 @@ impl Compiler {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn expand_struct_assign(
         &mut self,
         t: &Ref,
@@ -589,7 +598,9 @@ impl Compiler {
                 let targets = &targets;
                 let value = &self.type_deref(value).unwrap_or_else(|| value.clone());
                 if by_dimacross.is_some() && targets.len() > 1 {
-                    return Err(self.err(pos, "BY DIMACROSS is not allowed in multiple assignments"));
+                    return Err(
+                        self.err(pos, "BY DIMACROSS is not allowed in multiple assignments")
+                    );
                 }
                 let mut ts = Vec::new();
                 let mut tys = Vec::new();
@@ -1097,7 +1108,10 @@ impl Compiler {
         {
             let k = parent.subs.len();
             if r.subs.len() != k + 1 {
-                return Err(self.err(pos, "BY DIMACROSS needs a one-dimensional DIMACROSS structure"));
+                return Err(self.err(
+                    pos,
+                    "BY DIMACROSS needs a one-dimensional DIMACROSS structure",
+                ));
             }
             let x = self.expr(x)?;
             r.subs[k] = Some(self.conv(x, &Ty::fixed_bin(31, 0)));

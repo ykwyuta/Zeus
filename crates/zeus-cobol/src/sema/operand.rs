@@ -600,7 +600,10 @@ impl Gen<'_> {
             Operand::Fig(f) => Src::Fig(fig(f).unwrap()),
             Operand::All(inner) => match inner.as_ref() {
                 Operand::Lit(Literal::Utf8(_)) => {
-                    return Err(Diag::error(self.pos, "ALL with a UTF-8 literal is not supported yet"));
+                    return Err(Diag::error(
+                        self.pos,
+                        "ALL with a UTF-8 literal is not supported yet",
+                    ));
                 }
                 Operand::Lit(l) => Src::All(lit::literal_bytes(l)),
                 Operand::Fig(f) => match fig(f) {

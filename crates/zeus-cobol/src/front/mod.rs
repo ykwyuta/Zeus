@@ -54,6 +54,8 @@ pub struct FrontOptions {
     pub ssrange: bool,
     /// NUMCHECK flags (crate::zir::numcheck); 0 is NONUMCHECK.
     pub numcheck: u8,
+    /// DISPSIGN(SEP): DISPLAY shows signed numbers with a separate sign.
+    pub dispsign_separate: bool,
     /// INITCHECK: 0 NOINITCHECK, 1 LAX, 2 STRICT.
     pub initcheck: u8,
     pub codepage: Option<u32>,
@@ -103,6 +105,7 @@ thread_local! {
     static AWO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static BLOCK0: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static SSRANGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static DISPSIGN_SEPARATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static NUMCHECK: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
     static INITCHECK: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
     static NSYMBOL_DBCS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -141,6 +144,9 @@ pub(crate) fn ssrange() -> bool {
 }
 pub(crate) fn numcheck() -> u8 {
     NUMCHECK.get()
+}
+pub(crate) fn dispsign_separate() -> bool {
+    DISPSIGN_SEPARATE.get()
 }
 pub(crate) fn initcheck() -> u8 {
     INITCHECK.get()
@@ -500,6 +506,7 @@ pub fn source_unit_tokens(
     BLOCK0.set(settings.block0);
     SSRANGE.set(settings.ssrange);
     NUMCHECK.set(settings.numcheck);
+    DISPSIGN_SEPARATE.set(settings.dispsign_separate);
     INITCHECK.set(settings.initcheck);
     DYNAM.set(settings.dynam);
     DLL.set(settings.dll);

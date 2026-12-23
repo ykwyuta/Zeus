@@ -455,6 +455,10 @@ impl Number {
     ) -> Result<bool, String> {
         use crate::vm::data;
         use crate::zir::{DataType, NumUsage};
+        // A conversion from floating-point to fixed-point data always rounds
+        // in the low-order position of the receiver (Programming Guide,
+        // "Conversions and precision").
+        let rounded = rounded || self.floating;
         match ty {
             DataType::Float { .. } => {
                 bytes.copy_from_slice(&self.hfp(bytes.len(), true)?);

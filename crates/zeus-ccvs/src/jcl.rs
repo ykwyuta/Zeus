@@ -191,9 +191,9 @@ pub fn job_words(jcl_text: &str, program: &str) -> Vec<(&'static str, String)> {
                     out.push(("ACTINFO", acct.replace('\'', "")));
                 }
                 for (key, var) in [("CLASS=", "CLASS"), ("MSGCLASS=", "MSGCLASS")] {
-                    let found = operands.split(',').find_map(|p| {
-                        p.trim().strip_prefix(key).map(str::to_string)
-                    });
+                    let found = operands
+                        .split(',')
+                        .find_map(|p| p.trim().strip_prefix(key).map(str::to_string));
                     if let Some(v) = found {
                         out.push((var, v));
                     }
@@ -467,7 +467,9 @@ fn render_symbols(member: &str, symbols: &[(String, String)]) -> String {
     // one SET statement (names are at most 8 characters), one symbol per
     // line, continued after a comma
     for (k, (n, v)) in symbols.iter().enumerate() {
-        let plain = v.chars().all(|c| c.is_ascii_alphanumeric() || "@#$.".contains(c));
+        let plain = v
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "@#$.".contains(c));
         let value = if plain {
             v.clone()
         } else {
@@ -540,7 +542,10 @@ fn render_other_steps(
         };
         let _ = writeln!(s, "//{:<8} DD DSN={hlq}.{member}.{},", dd.ddname, dd.ddname);
         let space = dd.space.as_deref().unwrap_or("(TRK,(5,5))");
-        let _ = writeln!(s, "//            UNIT={unit},SPACE={space},DISP=(NEW,DELETE)");
+        let _ = writeln!(
+            s,
+            "//            UNIT={unit},SPACE={space},DISP=(NEW,DELETE)"
+        );
     }
     s
 }
@@ -591,9 +596,7 @@ pub fn record_width(line: &str) -> usize {
     let mut dbcs = false;
     for c in line.chars() {
         let double = u32::from(c) > 0xFF;
-        if double && !dbcs {
-            width += 1;
-        } else if !double && dbcs {
+        if double != dbcs {
             width += 1;
         }
         dbcs = double;
@@ -613,7 +616,10 @@ fn format_fixed80(text: &str) -> Result<String> {
         let trimmed = line.trim_end_matches('\r');
         let cols = record_width(trimmed);
         if cols > 80 {
-            bail!("line {} exceeds 80 columns ({cols} bytes as a record)", idx + 1);
+            bail!(
+                "line {} exceeds 80 columns ({cols} bytes as a record)",
+                idx + 1
+            );
         }
         let pad = 80usize.saturating_sub(cols);
         let _ = writeln!(out, "{trimmed}{:pad$}", "");
@@ -744,7 +750,10 @@ fn render_program_steps(
             DdKind::Dataset => {
                 let _ = writeln!(s, "//{:<8} DD DSN={hlq}.{member}.{},", dd.ddname, dd.ddname);
                 let space = dd.space.as_deref().unwrap_or("(TRK,(5,5))");
-                let _ = writeln!(s, "//            UNIT=SYSDA,SPACE={space},DISP=(NEW,DELETE)");
+                let _ = writeln!(
+                    s,
+                    "//            UNIT=SYSDA,SPACE={space},DISP=(NEW,DELETE)"
+                );
             }
             DdKind::Path(path) => write_path_dd(&mut s, &dd.ddname, path),
         }

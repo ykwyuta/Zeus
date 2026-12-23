@@ -129,6 +129,8 @@ impl Machine {
                     Func::Sqrt
                         | Func::Log
                         | Func::Log10
+                        | Func::Exp
+                        | Func::Exp10
                         | Func::Sin
                         | Func::Cos
                         | Func::Tan
@@ -144,6 +146,7 @@ impl Machine {
                         | Func::PresentValue
                         | Func::NumVal
                         | Func::NumValC
+                        | Func::NumValF
                         | Func::Random
                 ) || ((Self::aggregate_function(*f) || *f == Func::Rem)
                     && args.iter().any(|a| self.floating_argument(cur, a)))
@@ -194,6 +197,7 @@ impl Machine {
                 if flags != 0 {
                     self.numcheck(cur, flags, &ty, a, len)?;
                 }
+                super::eval::decimal_operand(&ty, &self.mem[a..a + len])?;
                 Number::from_item(&ty, &self.mem[a..a + len])
             }
             Ex::Temp(t) => self.instances[cur].wide_temps[*t as usize]
@@ -313,11 +317,15 @@ impl Machine {
                     return Number::function(*f, value, settings).map_err(RunError);
                 }
                 let value = self.func_num(cur, *f, args)?;
-                Number::decimal(
+                let number = Number::decimal(
                     value,
                     value.integer_digits().max(1) as i32,
                     value.scale as i32,
-                )
+                );
+                Number {
+                    floating: matches!(f, Func::Exp | Func::Exp10),
+                    ..number
+                }
             }
             Ex::LengthOf(_) | Ex::AddressOf(_) => {
                 let value = self.eval_ex(cur, ex)?;
@@ -460,7 +468,10 @@ impl Machine {
             _ => {
                 let value = self.eval_src(cur, src)?;
                 Ok(match value {
-                    super::eval::Val::Item(ty, bytes) => Number::from_item(&ty, &bytes),
+                    super::eval::Val::Item(ty, bytes) => {
+                        super::eval::decimal_operand(&ty, &bytes)?;
+                        Number::from_item(&ty, &bytes)
+                    }
                     v => {
                         let d = self.val_num(&v);
                         Number::decimal(d, d.integer_digits().max(1) as i32, d.scale as i32)

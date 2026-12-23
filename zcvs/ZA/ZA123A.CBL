@@ -140,10 +140,10 @@
            MOVE 'RANDOM-NEXT' TO ZCVS-TEST-NAME.
            COMPUTE WS-R = FUNCTION RANDOM.
            MOVE WS-R TO WS-RE.
-           IF WS-R = .250019945
+           IF WS-R = .250019946
                PERFORM ZCVS-PASS
            ELSE
-               MOVE '.250019945' TO ZCVS-EXPECTED
+               MOVE '.250019946' TO ZCVS-EXPECTED
                MOVE WS-RE TO ZCVS-ACTUAL
                PERFORM ZCVS-FAIL
            END-IF.
@@ -178,10 +178,10 @@
            MOVE 0.1 TO WS-F1.
            MOVE WS-F1 TO WS-D.
            MOVE WS-D TO WS-DE.
-           IF WS-D = 0.100000023
+           IF WS-D = 0.100000024
                PERFORM ZCVS-PASS
            ELSE
-               MOVE '0.100000023' TO ZCVS-EXPECTED
+               MOVE '0.100000024' TO ZCVS-EXPECTED
                MOVE WS-DE TO ZCVS-ACTUAL
                PERFORM ZCVS-FAIL
            END-IF.

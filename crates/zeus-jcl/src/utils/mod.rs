@@ -2,9 +2,12 @@
 
 mod compile;
 pub mod db2util;
+mod icetool;
 pub mod idcams;
+mod iebcopy;
 mod iebgener;
 pub mod sort;
+mod sortfield;
 pub mod tso;
 
 use std::io::Write;
@@ -16,6 +19,8 @@ pub fn run(program: &str, ctx: &mut StepCtx) -> Option<ProgramResult> {
     Some(match program {
         "IEFBR14" => Ok(0),
         "IEBGENER" | "ICEGENER" => iebgener::run(ctx),
+        "IEBCOPY" => iebcopy::run(ctx),
+        "ICETOOL" => icetool::run(ctx),
         "IDCAMS" => idcams::run(ctx),
         "DSNUTILB" => db2util::dsnutilb(ctx),
         "SORT" | "ICEMAN" | "DFSORT" | "SYNCSORT" => sort::run(ctx),

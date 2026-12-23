@@ -66,13 +66,17 @@ fn keys(stmt: &str) -> Result<Vec<Key>, String> {
     let format = operand(&u, "FORMAT=");
     let parts: Vec<&str> = fields.split(',').map(str::trim).collect();
     let step = if format.is_some() { 3 } else { 4 };
-    if parts.is_empty() || parts.len() % step != 0 {
+    if parts.is_empty() || !parts.len().is_multiple_of(step) {
         return Err(format!("PLISRT: bad FIELDS: {fields}"));
     }
     let mut out = Vec::new();
     for c in parts.chunks(step) {
-        let start: usize = c[0].parse().map_err(|_| format!("PLISRT: bad start {}", c[0]))?;
-        let len: usize = c[1].parse().map_err(|_| format!("PLISRT: bad length {}", c[1]))?;
+        let start: usize = c[0]
+            .parse()
+            .map_err(|_| format!("PLISRT: bad start {}", c[0]))?;
+        let len: usize = c[1]
+            .parse()
+            .map_err(|_| format!("PLISRT: bad length {}", c[1]))?;
         let (f, seq) = match format {
             Some(f) => (f, c[2]),
             None => (c[2], c[3]),
@@ -116,7 +120,11 @@ fn record(stmt: &str) -> Result<(bool, usize), String> {
 fn number(form: Form, b: &[u8]) -> i128 {
     match form {
         Form::Fi => {
-            let mut v: i128 = if b.first().is_some_and(|&c| c & 0x80 != 0) { -1 } else { 0 };
+            let mut v: i128 = if b.first().is_some_and(|&c| c & 0x80 != 0) {
+                -1
+            } else {
+                0
+            };
             for &c in b {
                 v = (v << 8) | i128::from(c);
             }

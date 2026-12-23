@@ -477,12 +477,12 @@ impl Machine {
                 // CCSID 1208 is UTF-8; it is also the source code page of
                 // NATIONAL-OF for a UTF-8 argument when argument-2 is
                 // omitted (LRM, NATIONAL-OF and DISPLAY-OF)
-                let ccsid = match vals.get(1) {
-                    Some(v) => Some(super::data::to_raw(self.val_num(v), 0, false)),
-                    None => None,
-                };
+                let ccsid = vals
+                    .get(1)
+                    .map(|v| super::data::to_raw(self.val_num(v), 0, false));
                 let utf8_arg = matches!(vals.first(), Some(Val::Item(DataType::Utf8 { .. }, _)));
-                if ccsid == Some(1208) || (ccsid.is_none() && utf8_arg && func == Func::NationalOf) {
+                if ccsid == Some(1208) || (ccsid.is_none() && utf8_arg && func == Func::NationalOf)
+                {
                     return Ok(match (func, vals.first()) {
                         (Func::NationalOf, Some(Val::Item(DataType::Utf8 { .. }, b))) => {
                             super::data::national_of_utf8(b)

@@ -471,7 +471,7 @@ fn random_preserves_existing_large_seed_sequences() {
     // A legacy Zeus sequence, not an assertion about IBM's random algorithm.
     // The integer projection avoids depending on insignificant HFP bits.
     let source = "ID DIVISION.\nPROGRAM-ID. T.\nDATA DIVISION.\nWORKING-STORAGE SECTION.\n01 A PIC 9(9).\n01 B PIC 9(9).\nPROCEDURE DIVISION.\nCOMPUTE A = FUNCTION RANDOM(1234567890123456) * 1000000000\nCOMPUTE B = FUNCTION RANDOM(1234567890123456) * 1000000000\nIF A = B DISPLAY 'RESTART' END-IF\nDISPLAY A\nSTOP RUN.";
-    assert_eq!(run(source), "RESTART\n936200262\n");
+    assert_eq!(run(source), "RESTART\n936200263\n");
 }
 
 #[test]
@@ -609,7 +609,7 @@ fn external_floats_support_display_national_implied_points_and_arithmetic() {
         zeus_cobol::load_module_bytes(&zeus_cobol::module_bytes(&module).unwrap()).unwrap();
     assert_eq!(
         run_module(module),
-        "+12.34E+02/ 1234E 03\n002468\nY\n-12.50E-04/-1250E-03\n+00.00E+00\n 2.5000000000000000E+00\n"
+        "+12.34E+02/ 1234E 03\n002468\nY\n-12.50E-04/-1250E-03\n+00.00E+00\n .25000000000000000E 01\n"
     );
     for declaration in [
         "PIC +9.9E+99 VALUE 1",

@@ -352,7 +352,7 @@ fn run_program(
         });
     }
     match compile_status {
-        Some(status) if status.code().is_some_and(|c| (0..=4).contains(&c)) => {}
+        Some(status) if status.code().is_some_and(|c| tc.compiled(c)) => {}
         Some(_) => return Ok(Outcome::CompileError),
         None => return Ok(Outcome::Timeout),
     }

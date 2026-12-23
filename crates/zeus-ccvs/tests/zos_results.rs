@@ -33,6 +33,20 @@ fn ebcdic_records(lines: &[&str]) -> Vec<u8> {
     out
 }
 
+/// The Python 3 command of this host. On Windows `python3` may be only the
+/// link to the store, which runs nothing.
+fn python() -> &'static str {
+    ["python3", "python"]
+        .into_iter()
+        .find(|name| {
+            Command::new(name)
+                .args(["-c", "import sys; sys.exit(sys.version_info[0] != 3)"])
+                .output()
+                .is_ok_and(|out| out.status.success())
+        })
+        .expect("Python 3 is needed")
+}
+
 #[test]
 fn zos_results_sorts_failures_by_basis() {
     let tmp = tempfile::tempdir().unwrap();
@@ -57,7 +71,7 @@ fn zos_results_sorts_failures_by_basis() {
     )
     .unwrap();
     let results = tmp.path().join("r.json");
-    let status = Command::new("python3")
+    let status = Command::new(python())
         .arg(tool())
         .args(["record", "--suite", "zhvs", "--reports"])
         .arg(&reports)
@@ -77,7 +91,7 @@ fn zos_results_sorts_failures_by_basis() {
     assert_eq!(hd["E-TENTH"], "FAIL");
     assert_eq!(hd["D-TENTH"], "MISSING");
 
-    let out = Command::new("python3")
+    let out = Command::new(python())
         .arg(tool())
         .args(["compare", "--suite", "zhvs", "--results"])
         .arg(&results)

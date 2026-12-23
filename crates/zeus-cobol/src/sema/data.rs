@@ -737,7 +737,10 @@ impl DataModel {
         // PICTURE symbol U).
         {
             let item = &mut self.items[id];
-            let pic_u = item.pic.as_ref().is_some_and(|p| p.category == Category::Utf8);
+            let pic_u = item
+                .pic
+                .as_ref()
+                .is_some_and(|p| p.category == Category::Utf8);
             if pic_u {
                 if item.entry.usage.is_some_and(|u| u != Usage::Utf8) {
                     return Err(Diag::error(item.pos, "PICTURE U requires USAGE UTF-8"));
@@ -1037,8 +1040,8 @@ impl DataModel {
             collect(outer, r, &mut ids);
         }
         // index-names of imported tables
-        for i in 0..outer.items.len() {
-            if let Some(t) = outer.items[i].index_of
+        for (i, item) in outer.items.iter().enumerate() {
+            if let Some(t) = item.index_of
                 && ids.contains(&t)
             {
                 ids.push(i);
@@ -1274,21 +1277,30 @@ impl DataModel {
             let chars = *chars;
             match &value {
                 lit::Const::Utf8(b) => vdata::move_utf8(b, chars, field),
-                lit::Const::National(b) => vdata::move_utf8(&vdata::utf8_of_national(b), chars, field),
-                lit::Const::Bytes(b) => {
-                    vdata::move_utf8(&vdata::utf8_of_national(&vdata::national_of(b)), chars, field)
+                lit::Const::National(b) => {
+                    vdata::move_utf8(&vdata::utf8_of_national(b), chars, field)
                 }
+                lit::Const::Bytes(b) => vdata::move_utf8(
+                    &vdata::utf8_of_national(&vdata::national_of(b)),
+                    chars,
+                    field,
+                ),
                 lit::Const::Fig(lit::FigByte::High) => vdata::high_utf8(chars, field),
                 lit::Const::Fig(f) => vdata::fill_utf8(
                     &vdata::utf8_of_national(&vdata::national_fig(f.byte())),
                     chars,
                     field,
                 ),
-                lit::Const::All(p) => {
-                    vdata::fill_utf8(&vdata::utf8_of_national(&vdata::national_of(p)), chars, field)
-                }
+                lit::Const::All(p) => vdata::fill_utf8(
+                    &vdata::utf8_of_national(&vdata::national_of(p)),
+                    chars,
+                    field,
+                ),
                 lit::Const::Num(..) | lit::Const::Null => {
-                    return Err(Diag::error(pos, "VALUE of a UTF-8 item must be a nonnumeric literal"));
+                    return Err(Diag::error(
+                        pos,
+                        "VALUE of a UTF-8 item must be a nonnumeric literal",
+                    ));
                 }
             }
             return Ok(());
@@ -1298,7 +1310,10 @@ impl DataModel {
                 vdata::move_national(&vdata::national_of_utf8(b), field);
                 return Ok(());
             }
-            return Err(Diag::error(pos, "a UTF-8 literal is valid only for a UTF-8 or national item"));
+            return Err(Diag::error(
+                pos,
+                "a UTF-8 literal is valid only for a UTF-8 or national item",
+            ));
         }
         if ty.is_national() && *ty != DataType::National {
             match &value {
@@ -1434,7 +1449,9 @@ pub fn build(prog: &ast::Program, settings: &Settings) -> Result<DataModel> {
                 if !prog.env.files.iter().any(|f| &f.name == name)
                     || !local.insert(name)
                     || fd.external
-                    || (kind != "SORT" && (!seen.insert(name) || fd.sort))
+                    // a sort file may share its record area, not SAME AREA
+                    || (kind != "SORT" && !seen.insert(name))
+                    || (kind == "AREA" && fd.sort)
                     || (kind == "SORT" && fd.sort && !seen.insert(name))
                 {
                     return Err(Diag::error(
@@ -1717,6 +1734,8 @@ pub fn build(prog: &ast::Program, settings: &Settings) -> Result<DataModel> {
         let fd = &prog.data.files[fi];
         if let Some(m) = fd.record_max {
             max = max.max(m);
+        } else if recs.is_empty() {
+            max = max.max(report_width(&dm, prog, fd));
         }
         let area_kind = if external {
             let k = dm.external_index(&format!("FILE {}", fd.name), max.max(1));
@@ -1954,12 +1973,8 @@ pub fn build(prog: &ast::Program, settings: &Settings) -> Result<DataModel> {
             }
         }
     }
-    for i in 0..dm.items.len() {
-        if matches!(
-            dm.items[i].name.as_deref(),
-            Some("SORT-MESSAGE" | "SORT-CONTROL")
-        ) {
-            let it = &dm.items[i];
+    for it in &dm.items {
+        if matches!(it.name.as_deref(), Some("SORT-MESSAGE" | "SORT-CONTROL")) {
             let value = if it.name.as_deref() == Some("SORT-MESSAGE") {
                 "SYSOUT  "
             } else {
@@ -1968,9 +1983,9 @@ pub fn build(prog: &ast::Program, settings: &Settings) -> Result<DataModel> {
             image[it.offset as usize..(it.offset + it.len) as usize]
                 .copy_from_slice(&crate::codepage::active().encode(value));
         }
-        if dm.items[i].area == Area::Special && dm.items[i].usage == Usage::Index {
-            let off = dm.items[i].offset as usize;
-            let len = dm.items[i].len as usize;
+        if it.area == Area::Special && it.usage == Usage::Index {
+            let off = it.offset as usize;
+            let len = it.len as usize;
             binary::write(&mut image[off..off + len], 1);
         }
     }
@@ -2218,6 +2233,31 @@ fn debug_item_entries() -> Vec<DataEntry> {
         e(2, None, Some("X")),
         e(2, Some("DEBUG-CONTENTS"), Some(&contents)),
     ]
+}
+
+/// Record length of a report file that states none: its widest print line.
+fn report_width(
+    dm: &DataModel,
+    prog: &crate::front::ast::Program,
+    fd: &crate::front::ast::FileDescription,
+) -> u32 {
+    let mut width = 0;
+    for (r, rd) in prog.data.reports.iter().enumerate() {
+        if !fd.reports.contains(&rd.name) {
+            continue;
+        }
+        for (i, e) in rd.entries.iter().enumerate() {
+            let column = e.report.as_deref().and_then(|c| c.column);
+            let item = dm
+                .by_name
+                .get(&report_item_name(r, i))
+                .and_then(|v| v.first());
+            if let (Some(column), Some(&id)) = (column, item) {
+                width = width.max(column + dm.items[id].len - 1);
+            }
+        }
+    }
+    width
 }
 
 /// Data name under which entry `i` of report `r` is laid out.

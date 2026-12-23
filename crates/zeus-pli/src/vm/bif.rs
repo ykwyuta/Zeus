@@ -468,8 +468,8 @@ impl Machine {
                     })
                 }
             },
-            Sqrt | SqrtF | Exp | Log | Log2 | Log10 | Sin | Cos | Tan | Sinh | Cosh | Tanh | Asin
-            | Acos | Atan | Atanh | Sind | Cosd | Tand | Atand => {
+            Sqrt | SqrtF | Exp | Log | Log2 | Log10 | Sin | Cos | Tan | Sinh | Cosh | Tanh
+            | Asin | Acos | Atan | Atanh | Sind | Cosd | Tand | Atand => {
                 let x = v[0].as_f64();
                 let deg = std::f64::consts::PI / 180.0;
                 let r = match b {
@@ -589,7 +589,11 @@ impl Machine {
                 let out: std::string::String = text
                     .chars()
                     .map(|c| {
-                        let in_range = if latin { (c as u32) < 0x100 } else { c.is_ascii() };
+                        let in_range = if latin {
+                            (c as u32) < 0x100
+                        } else {
+                            c.is_ascii()
+                        };
                         // y diaeresis and sharp s are not changed (LRM)
                         if !in_range || c == 'ÿ' || c == 'ß' || c == '×' || c == '÷' {
                             return c;
@@ -885,14 +889,20 @@ impl Machine {
                         17 => "YYYYMMDDHHMISS999".into(),
                         20 => "YYYYMMDDHHMISS999999".into(),
                         26 => "YYYY-MM-DD-HH.MI.SS.999999".into(),
-                        _ => return err("REPATTERN without a source pattern needs a date of length 17, 20 or 26"),
+                        _ => {
+                            return err(
+                                "REPATTERN without a source pattern needs a date of length 17, 20 or 26",
+                            );
+                        }
                     },
                 };
                 let w = window(int(3));
                 let text = d.trim_start();
                 match datefmt::parse(text, &source, w) {
                     // a two-digit target year must lie in the window
-                    Some(st) if !datefmt::two_digit_year(&target) || (w..w + 100).contains(&st.y) => {
+                    Some(st)
+                        if !datefmt::two_digit_year(&target) || (w..w + 100).contains(&st.y) =>
+                    {
                         Value::Char(ebcdic(&datefmt::format(&st, &target)))
                     }
                     _ => {
@@ -1092,7 +1102,13 @@ impl Machine {
                     _ => 0,
                 };
                 let (ai, aj) = (addr(4), addr(5));
-                let shape = |k: usize| (int(k).unwrap_or(0) as u32, int(k + 1).unwrap_or(0) as u32, int(k + 2).unwrap_or(0) as u32);
+                let shape = |k: usize| {
+                    (
+                        int(k).unwrap_or(0) as u32,
+                        int(k + 1).unwrap_or(0) as u32,
+                        int(k + 2).unwrap_or(0) as u32,
+                    )
+                };
                 let ((count, si, sti), (_, sj, stj)) = (shape(6), shape(9));
                 let Some(page) = page.filter(|p| !p.is_mixed()) else {
                     return Ok(Value::int(-1));
@@ -1104,9 +1120,13 @@ impl Machine {
                     return Ok(Value::int(1));
                 }
                 let text = |b: &[u8]| -> Vec<char> {
-                    b.iter().map(|&c| page.decode(&[c]).chars().next().unwrap_or('\u{1a}')).collect()
+                    b.iter()
+                        .map(|&c| page.decode(&[c]).chars().next().unwrap_or('\u{1a}'))
+                        .collect()
                 };
-                let Ok(re) = super::ere::Regex::new(&text(p).into_iter().collect::<std::string::String>()) else {
+                let Ok(re) =
+                    super::ere::Regex::new(&text(p).into_iter().collect::<std::string::String>())
+                else {
                     return Ok(Value::int(2));
                 };
                 let Ok(found) = re.find(&text(x), n as usize - 1) else {
@@ -1399,7 +1419,9 @@ impl Machine {
                             .position(|c| c.len() == 2 && (0xD8..=0xDB).contains(&c[0]))
                             .map_or(0, |k| k as i64 + 1)
                     } else {
-                        s.iter().position(|&c| c >= 0xF0).map_or(0, |k| k as i64 + 1)
+                        s.iter()
+                            .position(|&c| c >= 0xF0)
+                            .map_or(0, |k| k as i64 + 1)
                     }),
                     Ulength8 if !wide => Value::int(s.len() as i64),
                     Ulength16 if wide => Value::int((s.len() / 2) as i64),
@@ -1421,9 +1443,12 @@ impl Machine {
                             .sum::<i64>(),
                     ),
                     // a 4-byte UTF-8 character is a surrogate pair
-                    Ulength16 => {
-                        Value::int(units(&s)?.iter().map(|&(_, n)| if n == 4 { 2 } else { 1 }).sum::<i64>())
-                    }
+                    Ulength16 => Value::int(
+                        units(&s)?
+                            .iter()
+                            .map(|&(_, n)| if n == 4 { 2 } else { 1 })
+                            .sum::<i64>(),
+                    ),
                     Upos | Uwidth => {
                         let u = units(&s)?;
                         let n = int(1).unwrap_or(0);
@@ -1451,7 +1476,8 @@ impl Machine {
             }
             Utf8 | Utf8ToChar | Utf8ToWchar => {
                 let s = chars(&v[0]);
-                let page = |c: i64| match u32::try_from(c).ok().and_then(zeus_cobol::codepage::get) {
+                let page = |c: i64| match u32::try_from(c).ok().and_then(zeus_cobol::codepage::get)
+                {
                     Some(cp) => Ok(cp),
                     None => err(format!("{b:?}: code page {c} is not supported")),
                 };
@@ -1512,15 +1538,19 @@ impl Machine {
                     1 => std::str::from_utf8(&src).ok().map(str::to_string),
                     2 => (src.len() % 2 == 0)
                         .then(|| {
-                            let u: Vec<u16> =
-                                src.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                            let u: Vec<u16> = src
+                                .chunks(2)
+                                .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                                .collect();
                             std::string::String::from_utf16(&u).ok()
                         })
                         .flatten(),
                     _ => (src.len() % 4 == 0)
                         .then(|| {
                             src.chunks(4)
-                                .map(|c| char::from_u32(u32::from_be_bytes([c[0], c[1], c[2], c[3]])))
+                                .map(|c| {
+                                    char::from_u32(u32::from_be_bytes([c[0], c[1], c[2], c[3]]))
+                                })
                                 .collect::<Option<std::string::String>>()
                         })
                         .flatten(),
@@ -1553,10 +1583,11 @@ impl Machine {
                 if n == 0 || m == 0 {
                     Value::int(0)
                 } else {
-                    let page = |c: i64| match u32::try_from(c).ok().and_then(zeus_cobol::codepage::get) {
-                        Some(cp) => Ok(cp),
-                        None => err(format!("MEMCONVERT: code page {c} is not supported")),
-                    };
+                    let page =
+                        |c: i64| match u32::try_from(c).ok().and_then(zeus_cobol::codepage::get) {
+                            Some(cp) => Ok(cp),
+                            None => err(format!("MEMCONVERT: code page {c} is not supported")),
+                        };
                     let target = page(int(2).unwrap_or(0))?;
                     let source = page(int(5).unwrap_or(0))?;
                     let out = target.encode(&source.decode(&self.read(q, m)?));
@@ -1578,7 +1609,7 @@ impl Machine {
                 let buf = self.read(*p, n)?.to_vec();
                 let wide = b == MemUvalid16;
                 Value::int(match utf_units(&buf, wide) {
-                    Ok(_) if !wide || n % 2 == 0 => 0,
+                    Ok(_) if !wide || n.is_multiple_of(2) => 0,
                     Ok(_) => n as i64,
                     Err(k) if wide => 2 * k as i64 + 1,
                     Err(k) => k as i64 + 1,
@@ -1736,7 +1767,11 @@ impl Machine {
                 let st = &self.files[f as usize];
                 let attr = v
                     .get(1)
-                    .map(|a| zeus_cobol::ebcdic::decode(&chars(a)).trim().to_ascii_uppercase())
+                    .map(|a| {
+                        zeus_cobol::ebcdic::decode(&chars(a))
+                            .trim()
+                            .to_ascii_uppercase()
+                    })
                     .unwrap_or_default();
                 let fixed_len = match st.format.or(st.decl.record_format) {
                     Some(zeus_ds::format::RecordFormat::Fixed(n)) => Some(n),
@@ -1749,11 +1784,17 @@ impl Machine {
                     match (b, attr.as_str()) {
                         (FileId, _) => Some(Value::int(i64::from(f) + 1)),
                         (FileDdTest, "PRINT") => Some(Value::int(i64::from(st.print))),
-                        (FileDdInt, "RECSIZE") if !st.stream => fixed_len.map(|n| Value::int(i64::from(n))),
-                        (FileDdWord, "TYPE") => Some(txt(if st.stream { "STREAM" } else { "RECORD" })),
-                        (FileDdWord, "ACCESS") if !st.stream => {
-                            Some(txt(if st.decl.direct { "DIRECT" } else { "SEQUENTIAL" }))
+                        (FileDdInt, "RECSIZE") if !st.stream => {
+                            fixed_len.map(|n| Value::int(i64::from(n)))
                         }
+                        (FileDdWord, "TYPE") => {
+                            Some(txt(if st.stream { "STREAM" } else { "RECORD" }))
+                        }
+                        (FileDdWord, "ACCESS") if !st.stream => Some(txt(if st.decl.direct {
+                            "DIRECT"
+                        } else {
+                            "SEQUENTIAL"
+                        })),
                         (FileDdWord, "ACTION") => Some(txt(if st.update {
                             "UPDATE"
                         } else if st.output {
@@ -1763,9 +1804,7 @@ impl Machine {
                         })),
                         (FileDdWord, "CHARSET") => Some(txt("EBCDIC")),
                         _ => {
-                            return err(format!(
-                                "{b:?}('{attr}') is not supported for this file"
-                            ));
+                            return err(format!("{b:?}('{attr}') is not supported for this file"));
                         }
                     }
                 };
@@ -1784,9 +1823,15 @@ impl Machine {
             FileNew => {
                 let decl = match v.first() {
                     Some(Value::File(f)) => self.files[*f as usize].decl.clone(),
-                    _ => self.files.first().map(|s| s.decl.clone()).ok_or_else(|| Intr::Fatal("FILENEW without files".into()))?,
+                    _ => self
+                        .files
+                        .first()
+                        .map(|s| s.decl.clone())
+                        .ok_or_else(|| Intr::Fatal("FILENEW without files".into()))?,
                 };
-                std::rc::Rc::make_mut(&mut self.module).files.push(decl.clone());
+                std::rc::Rc::make_mut(&mut self.module)
+                    .files
+                    .push(decl.clone());
                 self.files.push(super::stream::FileState::new(&decl));
                 Value::File((self.files.len() - 1) as crate::ir::FileId)
             }
@@ -1840,7 +1885,9 @@ impl Machine {
             // program. The system names are Zeus's own. An unknown keyword
             // gives the null string (the LRM does not say what it gives).
             GetSysWord | GetSysInt => {
-                let key = zeus_cobol::ebcdic::decode(&chars(&v[0])).trim().to_ascii_uppercase();
+                let key = zeus_cobol::ebcdic::decode(&chars(&v[0]))
+                    .trim()
+                    .to_ascii_uppercase();
                 let env = |n: &str| std::env::var(format!("ZEUS_JOB_{n}")).ok();
                 let actinfo = env("ACTINFO").unwrap_or_default();
                 if b == GetSysInt {
@@ -1895,7 +1942,14 @@ impl Machine {
                 r[6] = (r[6] & 0x0f) | 0x50;
                 r[8] = (r[8] & 0x3f) | 0x80;
                 let x: std::string::String = r.iter().map(|c| format!("{c:02x}")).collect();
-                let s = format!("{}-{}-{}-{}-{}", &x[0..8], &x[8..12], &x[12..16], &x[16..20], &x[20..32]);
+                let s = format!(
+                    "{}-{}-{}-{}-{}",
+                    &x[0..8],
+                    &x[8..12],
+                    &x[12..16],
+                    &x[16..20],
+                    &x[20..32]
+                );
                 Value::Char(ebcdic(&s))
             }
             // STACKADDR: the storage of the activation of the procedure or
@@ -1964,7 +2018,9 @@ impl Machine {
                 };
                 Value::Ptr(p)
             }
-            UHigh => Value::Char([0xF4, 0x8F, 0xBF, 0xBF].repeat(int(0).unwrap_or(0).max(0) as usize)),
+            UHigh => {
+                Value::Char([0xF4, 0x8F, 0xBF, 0xBF].repeat(int(0).unwrap_or(0).max(0) as usize))
+            }
             ULow => Value::Char(vec![0; int(0).unwrap_or(0).max(0) as usize]),
             // buffer functions on UTF-16: whitespace \t \f \v \n \r, base 64
             // digits as UTF-16 characters
@@ -2955,18 +3011,6 @@ fn arg_ty(b: Bif) -> Ty {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dates() {
-        assert_eq!(lilian(1582, 10, 15), 1);
-        assert_eq!(lilian(1988, 5, 16), 148_138);
-        assert_eq!(civil(148_138 - 141_428), (1988, 5, 16));
-    }
-}
-
 /// The UTF characters of a string as (byte offset, byte length), by the
 /// validity rules of UVALID (Enterprise PL/I LRM): UTF-8 for CHARACTER,
 /// UTF-16 (big-endian widechars) for WIDECHAR. Err: the element (byte or
@@ -2975,7 +3019,10 @@ fn utf_units(s: &[u8], wide: bool) -> Result<Vec<(usize, usize)>, usize> {
     let mut out = Vec::new();
     let mut i = 0;
     if wide {
-        let w: Vec<u16> = s.chunks(2).map(|c| u16::from_be_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect();
+        let w: Vec<u16> = s
+            .chunks(2)
+            .map(|c| u16::from_be_bytes([c[0], *c.get(1).unwrap_or(&0)]))
+            .collect();
         while i < w.len() {
             match w[i] {
                 0xD800..=0xDBFF if w.get(i + 1).is_some_and(|x| (0xDC00..=0xDFFF).contains(x)) => {
@@ -2999,13 +3046,25 @@ fn utf_units(s: &[u8], wide: bool) -> Result<Vec<(usize, usize)>, usize> {
             0xE0 if cont(i + 1, 0xA0, 0xBF) && cont(i + 2, 0x80, 0xBF) => 3,
             0xE1..=0xEC | 0xEE..=0xEF if cont(i + 1, 0x80, 0xBF) && cont(i + 2, 0x80, 0xBF) => 3,
             0xED if cont(i + 1, 0x80, 0x9F) && cont(i + 2, 0x80, 0xBF) => 3,
-            0xF0 if cont(i + 1, 0x90, 0xBF) && cont(i + 2, 0x80, 0xBF) && cont(i + 3, 0x80, 0xBF) => 4,
-            0xF1..=0xF3
-                if cont(i + 1, 0x80, 0xBF) && cont(i + 2, 0x80, 0xBF) && cont(i + 3, 0x80, 0xBF) =>
+            0xF0 if cont(i + 1, 0x90, 0xBF)
+                && cont(i + 2, 0x80, 0xBF)
+                && cont(i + 3, 0x80, 0xBF) =>
             {
                 4
             }
-            0xF4 if cont(i + 1, 0x80, 0x8F) && cont(i + 2, 0x80, 0xBF) && cont(i + 3, 0x80, 0xBF) => 4,
+            0xF1..=0xF3
+                if cont(i + 1, 0x80, 0xBF)
+                    && cont(i + 2, 0x80, 0xBF)
+                    && cont(i + 3, 0x80, 0xBF) =>
+            {
+                4
+            }
+            0xF4 if cont(i + 1, 0x80, 0x8F)
+                && cont(i + 2, 0x80, 0xBF)
+                && cont(i + 3, 0x80, 0xBF) =>
+            {
+                4
+            }
             _ => return Err(i),
         };
         out.push((i, n));
@@ -3119,4 +3178,16 @@ fn mpstr(x: &[u8], squeeze: bool, y: Option<i64>) -> Vec<u8> {
     }
     out.resize(y, SPACE);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates() {
+        assert_eq!(lilian(1582, 10, 15), 1);
+        assert_eq!(lilian(1988, 5, 16), 148_138);
+        assert_eq!(civil(148_138 - 141_428), (1988, 5, 16));
+    }
 }

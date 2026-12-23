@@ -40,9 +40,33 @@ pub struct Fmt {
     pub bytes: usize,
 }
 
-pub const D32: Fmt = Fmt { digits: 7, emax: 96, emin: -95, bias: 101, ecbits: 6, declets: 2, bytes: 4 };
-pub const D64: Fmt = Fmt { digits: 16, emax: 384, emin: -383, bias: 398, ecbits: 8, declets: 5, bytes: 8 };
-pub const D128: Fmt = Fmt { digits: 34, emax: 6144, emin: -6143, bias: 6176, ecbits: 12, declets: 11, bytes: 16 };
+pub const D32: Fmt = Fmt {
+    digits: 7,
+    emax: 96,
+    emin: -95,
+    bias: 101,
+    ecbits: 6,
+    declets: 2,
+    bytes: 4,
+};
+pub const D64: Fmt = Fmt {
+    digits: 16,
+    emax: 384,
+    emin: -383,
+    bias: 398,
+    ecbits: 8,
+    declets: 5,
+    bytes: 8,
+};
+pub const D128: Fmt = Fmt {
+    digits: 34,
+    emax: 6144,
+    emin: -6143,
+    bias: 6176,
+    ecbits: 12,
+    declets: 11,
+    bytes: 16,
+};
 
 /// The format of FLOAT DECIMAL(p).
 pub fn fmt_for(p: u8) -> Fmt {
@@ -63,7 +87,12 @@ fn pow10(n: u32) -> u128 {
 
 impl Dfp {
     pub fn finite(neg: bool, coef: u128, exp: i32) -> Dfp {
-        Dfp { neg, kind: Kind::Finite, coef, exp }
+        Dfp {
+            neg,
+            kind: Kind::Finite,
+            coef,
+            exp,
+        }
     }
 
     pub fn is_finite(&self) -> bool {
@@ -76,7 +105,7 @@ impl Dfp {
 
     /// Finite, nonzero and not below the smallest normal number.
     pub fn is_normal(&self, f: Fmt) -> bool {
-        self.is_finite() && self.coef != 0 && self.exp + ndigits(self.coef) as i32 - 1 >= f.emin
+        self.is_finite() && self.coef != 0 && self.exp + ndigits(self.coef) as i32 > f.emin
     }
 
     /// From a decimal string `[-]digits[.digits][E[+-]n]`.
@@ -98,7 +127,11 @@ impl Dfp {
         }
         let t = digits.trim_start_matches('0');
         // more digits than fit: keep 38 and round later through the exponent
-        let (t, extra) = if t.len() > 38 { (&t[..38], (t.len() - 38) as i32) } else { (t, 0) };
+        let (t, extra) = if t.len() > 38 {
+            (&t[..38], (t.len() - 38) as i32)
+        } else {
+            (t, 0)
+        };
         let coef: u128 = if t.is_empty() { 0 } else { t.parse().ok()? };
         Some(Dfp::finite(neg, coef, e - f.len() as i32 + extra))
     }
@@ -106,15 +139,25 @@ impl Dfp {
     /// From a binary double: its shortest decimal form.
     pub fn from_f64(x: f64) -> Dfp {
         if x.is_nan() {
-            return Dfp { neg: false, kind: Kind::QNan, coef: 0, exp: 0 };
+            return Dfp {
+                neg: false,
+                kind: Kind::QNan,
+                coef: 0,
+                exp: 0,
+            };
         }
         if x.is_infinite() {
-            return Dfp { neg: x < 0.0, kind: Kind::Inf, coef: 0, exp: 0 };
+            return Dfp {
+                neg: x < 0.0,
+                kind: Kind::Inf,
+                coef: 0,
+                exp: 0,
+            };
         }
         Dfp::parse(&format!("{x:e}")).unwrap_or(Dfp::finite(false, 0, 0))
     }
 
-    pub fn to_f64(&self) -> f64 {
+    pub fn to_f64(self) -> f64 {
         let v = match self.kind {
             Kind::Finite => format!("{}e{}", self.coef, self.exp).parse().unwrap_or(0.0),
             Kind::Inf => f64::INFINITY,
@@ -129,7 +172,12 @@ impl Dfp {
         if !self.is_finite() {
             return (self, false);
         }
-        let Dfp { neg, mut coef, mut exp, .. } = self;
+        let Dfp {
+            neg,
+            mut coef,
+            mut exp,
+            ..
+        } = self;
         let qmin = f.emin - (f.digits as i32 - 1);
         let qmax = f.emax - (f.digits as i32 - 1);
         // digits to drop: beyond the format, or below the smallest exponent
@@ -161,13 +209,23 @@ impl Dfp {
             if ndigits(coef) + pad <= f.digits {
                 return (Dfp::finite(neg, coef * pow10(pad), qmax), false);
             }
-            return (Dfp { neg, kind: Kind::Inf, coef: 0, exp: 0 }, true);
+            return (
+                Dfp {
+                    neg,
+                    kind: Kind::Inf,
+                    coef: 0,
+                    exp: 0,
+                },
+                true,
+            );
         }
         (Dfp::finite(neg, coef, exp), false)
     }
 
     fn signed(&self) -> Option<i128> {
-        i128::try_from(self.coef).ok().map(|c| if self.neg { -c } else { c })
+        i128::try_from(self.coef)
+            .ok()
+            .map(|c| if self.neg { -c } else { c })
     }
 
     fn from_signed(v: i128, exp: i32) -> Dfp {
@@ -194,20 +252,29 @@ impl Dfp {
             }
             return Some(if hi.coef == 0 { lo } else { hi });
         }
-        let h = hi.signed()?.checked_mul(i128::try_from(pow10(shift)).ok()?)?;
+        let h = hi
+            .signed()?
+            .checked_mul(i128::try_from(pow10(shift)).ok()?)?;
         let r = h.checked_add(lo.signed()?)?;
         Some(Dfp::from_signed(r, lo.exp))
     }
 
     pub fn neg(self) -> Dfp {
-        Dfp { neg: !self.neg, ..self }
+        Dfp {
+            neg: !self.neg,
+            ..self
+        }
     }
 
     pub fn mul(self, y: Dfp) -> Option<Dfp> {
         if !self.is_finite() || !y.is_finite() {
             return Some(special(self, y, |_, _| true));
         }
-        Some(Dfp::finite(self.neg != y.neg, self.coef.checked_mul(y.coef)?, self.exp + y.exp))
+        Some(Dfp::finite(
+            self.neg != y.neg,
+            self.coef.checked_mul(y.coef)?,
+            self.exp + y.exp,
+        ))
     }
 
     /// x / y for y not zero, to `digits` digits plus a sticky digit, with
@@ -240,9 +307,21 @@ impl Dfp {
     pub fn cmp(&self, y: &Dfp) -> std::cmp::Ordering {
         let key = |d: &Dfp| -> i32 {
             match d.kind {
-                Kind::Inf => if d.neg { -2 } else { 2 },
+                Kind::Inf => {
+                    if d.neg {
+                        -2
+                    } else {
+                        2
+                    }
+                }
                 _ if d.coef == 0 => 0,
-                _ => if d.neg { -1 } else { 1 },
+                _ => {
+                    if d.neg {
+                        -1
+                    } else {
+                        1
+                    }
+                }
             }
         };
         let (ka, kb) = (key(self), key(y));
@@ -279,12 +358,21 @@ impl Dfp {
                 }
             }
             Kind::Finite => {
-                let f = Fmt { digits: p, emax: i32::MAX / 2, emin: i32::MIN / 2, ..D128 };
+                let f = Fmt {
+                    digits: p,
+                    emax: i32::MAX / 2,
+                    emin: i32::MIN / 2,
+                    ..D128
+                };
                 let (r, _) = Dfp::finite(false, self.coef, self.exp).round(f);
                 let digits = format!("{:0<w$}", r.coef.to_string(), w = p as usize);
                 let digits = &digits[..p as usize];
                 let adj = r.exp + ndigits(r.coef) as i32 - 1;
-                let mant = if p > 1 { format!("{}.{}", &digits[..1], &digits[1..]) } else { digits.to_string() };
+                let mant = if p > 1 {
+                    format!("{}.{}", &digits[..1], &digits[1..])
+                } else {
+                    digits.to_string()
+                };
                 format!("{mant}E{}{:04}", if adj < 0 { '-' } else { '+' }, adj.abs())
             }
         };
@@ -296,7 +384,12 @@ impl Dfp {
 /// Infinity and NaN in an operation: a NaN gives a quiet NaN; infinities
 /// combine by `same` (for addition, the signs agree).
 fn special(a: Dfp, b: Dfp, same: impl Fn(&Dfp, &Dfp) -> bool) -> Dfp {
-    let nan = Dfp { neg: false, kind: Kind::QNan, coef: 0, exp: 0 };
+    let nan = Dfp {
+        neg: false,
+        kind: Kind::QNan,
+        coef: 0,
+        exp: 0,
+    };
     if matches!(a.kind, Kind::QNan | Kind::SNan) || matches!(b.kind, Kind::QNan | Kind::SNan) {
         return nan;
     }
@@ -360,11 +453,18 @@ pub fn encode(d: &Dfp, f: Fmt) -> Vec<u8> {
             let msd = u128::from(digits.as_bytes()[0] - b'0');
             let mut cc: u128 = 0;
             for chunk in digits.as_bytes()[1..].chunks(3) {
-                let n: u32 = std::str::from_utf8(chunk).unwrap_or("0").parse().unwrap_or(0);
+                let n: u32 = std::str::from_utf8(chunk)
+                    .unwrap_or("0")
+                    .parse()
+                    .unwrap_or(0);
                 cc = cc << 10 | u128::from(declet(n));
             }
             let etop = e >> f.ecbits;
-            let combo = if msd < 8 { etop << 3 | msd } else { 0b11000 | etop << 1 | (msd & 1) };
+            let combo = if msd < 8 {
+                etop << 3 | msd
+            } else {
+                0b11000 | etop << 1 | (msd & 1)
+            };
             let ec = e & ((1 << f.ecbits) - 1);
             v = combo << (bits - 6) | ec << (10 * f.declets) | cc;
         }
@@ -382,11 +482,21 @@ pub fn decode(b: &[u8], f: Fmt) -> Dfp {
     let neg = v >> (bits - 1) & 1 == 1;
     let combo = (v >> (bits - 6)) & 0b11111;
     if combo == 0b11110 {
-        return Dfp { neg, kind: Kind::Inf, coef: 0, exp: 0 };
+        return Dfp {
+            neg,
+            kind: Kind::Inf,
+            coef: 0,
+            exp: 0,
+        };
     }
     if combo == 0b11111 {
         let snan = (v >> (bits - 7)) & 1 == 1;
-        return Dfp { neg, kind: if snan { Kind::SNan } else { Kind::QNan }, coef: 0, exp: 0 };
+        return Dfp {
+            neg,
+            kind: if snan { Kind::SNan } else { Kind::QNan },
+            coef: 0,
+            exp: 0,
+        };
     }
     let (etop, msd) = if combo >> 3 == 0b11 {
         ((combo >> 1) & 3, 8 + (combo & 1))
@@ -416,9 +526,34 @@ mod tests {
         let one = Dfp::finite(false, 1, 0);
         assert_eq!(hex(&encode(&one, D64)), "2238000000000001");
         assert_eq!(hex(&encode(&one, D32)), "22500001");
-        assert_eq!(hex(&encode(&Dfp::finite(true, 0, 0), D64)), "A238000000000000");
-        assert_eq!(hex(&encode(&Dfp { neg: false, kind: Kind::Inf, coef: 0, exp: 0 }, D64)), "7800000000000000");
-        assert_eq!(hex(&encode(&Dfp { neg: false, kind: Kind::QNan, coef: 0, exp: 0 }, D64)), "7C00000000000000");
+        assert_eq!(
+            hex(&encode(&Dfp::finite(true, 0, 0), D64)),
+            "A238000000000000"
+        );
+        assert_eq!(
+            hex(&encode(
+                &Dfp {
+                    neg: false,
+                    kind: Kind::Inf,
+                    coef: 0,
+                    exp: 0
+                },
+                D64
+            )),
+            "7800000000000000"
+        );
+        assert_eq!(
+            hex(&encode(
+                &Dfp {
+                    neg: false,
+                    kind: Kind::QNan,
+                    coef: 0,
+                    exp: 0
+                },
+                D64
+            )),
+            "7C00000000000000"
+        );
         // 9999999999999999E369, the largest decimal64
         let max = Dfp::finite(false, 9_999_999_999_999_999, 369);
         assert_eq!(hex(&encode(&max, D64)), "77FCFF3FCFF3FCFF");
@@ -426,7 +561,21 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        for c in [0u128, 1, 7, 8, 9, 10, 99, 888, 999, 1000, 1234567, 9_999_999_999_999_999, 8_000_000_000_000_001] {
+        for c in [
+            0u128,
+            1,
+            7,
+            8,
+            9,
+            10,
+            99,
+            888,
+            999,
+            1000,
+            1234567,
+            9_999_999_999_999_999,
+            8_000_000_000_000_001,
+        ] {
             for e in [-398, -10, 0, 5, 369] {
                 let d = Dfp::finite(c % 3 == 0, c, e);
                 assert_eq!(decode(&encode(&d, D64), D64), d, "{c} {e}");

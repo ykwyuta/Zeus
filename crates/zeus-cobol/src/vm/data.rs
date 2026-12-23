@@ -13,7 +13,7 @@ fn pow10(n: u32) -> i128 {
     10i128.pow(n)
 }
 
-fn sign_position(t: &NumType) -> zoned::SignPosition {
+pub(super) fn sign_position(t: &NumType) -> zoned::SignPosition {
     if !t.signed {
         return zoned::SignPosition::Unsigned;
     }
@@ -54,6 +54,42 @@ pub fn scaled(raw: i128, scale: i32) -> Dec {
     } else {
         Dec::new(raw * pow10((-scale) as u32), 0)
     }
+}
+
+/// Whether using the item as a decimal operand is a data exception (S0C7):
+/// a digit nibble above 9, or a sign that is not a sign code. The decimal
+/// instructions check this whatever NUMPROC says. The zones of the other
+/// zoned digits are not looked at (PACK drops them), so spaces in an
+/// unsigned zoned item count as zeros.
+pub fn is_data_exception(ty: &DataType, bytes: &[u8]) -> bool {
+    let DataType::Numeric(t) = ty else {
+        return false;
+    };
+    let display;
+    let bytes = match t.usage {
+        NumUsage::Packed => return !packed::is_valid(bytes),
+        NumUsage::Display => bytes,
+        NumUsage::National => {
+            display = display_of(bytes);
+            &display
+        }
+        NumUsage::Binary | NumUsage::Native => return false,
+    };
+    let overpunch = |b: Option<&u8>| b.is_none_or(|b| b >> 4 < 0xA);
+    let separate = |b: Option<&u8>| !matches!(b, Some(&0x4E | &0x60));
+    let (digits, bad_sign) = match sign_position(t) {
+        zoned::SignPosition::TrailingSeparate => (
+            &bytes[..bytes.len().saturating_sub(1)],
+            separate(bytes.last()),
+        ),
+        zoned::SignPosition::LeadingSeparate => {
+            (bytes.get(1..).unwrap_or_default(), separate(bytes.first()))
+        }
+        zoned::SignPosition::TrailingOverpunch => (bytes, t.signed && overpunch(bytes.last())),
+        zoned::SignPosition::LeadingOverpunch => (bytes, t.signed && overpunch(bytes.first())),
+        _ => (bytes, false),
+    };
+    bad_sign || digits.iter().any(|b| b & 0xF > 9)
 }
 
 pub fn num_value(t: &NumType, bytes: &[u8]) -> Dec {

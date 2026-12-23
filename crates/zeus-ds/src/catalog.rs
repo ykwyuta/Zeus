@@ -94,6 +94,9 @@ pub enum EntryKind {
     Gdg {
         limit: u32,
         scratch: bool,
+        /// EMPTY: all generations leave when the limit is exceeded.
+        #[serde(default)]
+        empty: bool,
         /// Absolute generation numbers, oldest first.
         generations: Vec<u32>,
     },
@@ -282,20 +285,27 @@ impl Catalog {
     pub fn add_generation(&mut self, base: &str, g: u32, kind: EntryKind) -> Result<String> {
         let base = base.to_ascii_uppercase();
         let name = generation_name(&base, g);
-        let roll = match self.entries.get_mut(&base) {
+        let (roll, scratch) = match self.entries.get_mut(&base) {
             Some(Entry {
-                kind: EntryKind::Gdg {
-                    limit, generations, ..
-                },
+                kind:
+                    EntryKind::Gdg {
+                        limit,
+                        scratch,
+                        empty,
+                        generations,
+                    },
                 ..
             }) => {
+                let roll = if generations.len() < *limit as usize {
+                    Vec::new()
+                } else if *empty {
+                    std::mem::take(generations)
+                } else {
+                    vec![generations.remove(0)]
+                };
                 generations.push(g);
                 generations.sort_unstable();
-                if generations.len() > *limit as usize {
-                    Some(generations.remove(0))
-                } else {
-                    None
-                }
+                (roll, *scratch)
             }
             _ => return Err(DsError::NotFound),
         };
@@ -306,8 +316,14 @@ impl Catalog {
                 kind,
             },
         );
-        if let Some(old) = roll {
-            let _ = self.delete(&generation_name(&base, old));
+        for old in roll {
+            // NOSCRATCH only uncatalogues; the data stay on the volume
+            let old = generation_name(&base, old);
+            let _ = if scratch {
+                self.delete(&old)
+            } else {
+                self.delete_entry_only(&old)
+            };
         }
         Ok(name)
     }
@@ -360,6 +376,7 @@ mod tests {
             kind: EntryKind::Gdg {
                 limit: 2,
                 scratch: true,
+                empty: false,
                 generations: vec![],
             },
         })
@@ -386,6 +403,9 @@ pub enum WriteMode {
     Replace,
     /// Add to the existing records (MOD, REPRO into a non-empty data set).
     Append,
+    /// Append, but records whose key exists replace the old ones
+    /// (REPRO REPLACE).
+    Merge,
 }
 
 impl Catalog {
@@ -553,7 +573,7 @@ impl Catalog {
             EntryKind::Sequential { recfm, lrecl } => {
                 let fmt = recfm.format(*lrecl);
                 let mut d = match mode {
-                    WriteMode::Append => {
+                    WriteMode::Append | WriteMode::Merge => {
                         crate::seq::SequentialDataset::load(&path, fmt, Self::PAD)?
                     }
                     WriteMode::Replace => None,
@@ -567,7 +587,7 @@ impl Catalog {
                 VsamOrg::Ksds => {
                     let keys = keys.ok_or_else(|| DsError::Damaged("KSDS without KEYS".into()))?;
                     let mut d = match mode {
-                        WriteMode::Append => crate::keyed::KeyedDataset::load(
+                        WriteMode::Append | WriteMode::Merge => crate::keyed::KeyedDataset::load(
                             &path,
                             self.keyed(keys).keys().to_vec(),
                             Self::PAD,
@@ -577,7 +597,10 @@ impl Catalog {
                     .unwrap_or_else(|| self.keyed(keys));
                     let mut rejected = 0;
                     for r in recs {
-                        if d.insert(r.clone()).is_err() {
+                        if d.insert(r.clone()).is_ok() {
+                            continue;
+                        }
+                        if mode != WriteMode::Merge || d.replace(r.clone()).is_err() {
                             rejected += 1;
                         }
                     }
@@ -586,11 +609,13 @@ impl Catalog {
                 }
                 VsamOrg::Esds => {
                     let mut d = match mode {
-                        WriteMode::Append => crate::seq::SequentialDataset::load(
-                            &path,
-                            RecordFormat::Variable,
-                            Self::PAD,
-                        )?,
+                        WriteMode::Append | WriteMode::Merge => {
+                            crate::seq::SequentialDataset::load(
+                                &path,
+                                RecordFormat::Variable,
+                                Self::PAD,
+                            )?
+                        }
                         WriteMode::Replace => None,
                     }
                     .unwrap_or_else(|| {
@@ -602,7 +627,9 @@ impl Catalog {
                 }
                 VsamOrg::Rrds => {
                     let mut d = match mode {
-                        WriteMode::Append => crate::relative::RelativeDataset::load(&path)?,
+                        WriteMode::Append | WriteMode::Merge => {
+                            crate::relative::RelativeDataset::load(&path)?
+                        }
                         WriteMode::Replace => None,
                     }
                     .unwrap_or_default();

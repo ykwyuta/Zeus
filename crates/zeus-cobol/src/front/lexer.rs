@@ -664,6 +664,62 @@ pub fn lex(stream: &[(char, Pos)], decimal_comma: bool) -> Result<Vec<Token>> {
     Ok(lx.out)
 }
 
+/// Content of a basic UTF-8 literal: the source characters as UTF-8, with
+/// the Unicode escapes \uhhhh and \U00hhhhhh replaced and a backslash
+/// before an escape taken literally (LRM, basic UTF-8 literals). At most
+/// 160 bytes are kept, truncated on a character boundary.
+fn utf8_literal(s: &str) -> std::result::Result<Vec<u8>, String> {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\'
+            && chars.get(i + 1) == Some(&'\\')
+            && matches!(chars.get(i + 2), Some('u' | 'U'))
+        {
+            out.push('\\');
+            i += 2;
+            continue;
+        }
+        let width = match (c, chars.get(i + 1)) {
+            ('\\', Some('u')) => 4,
+            ('\\', Some('U')) => 8,
+            _ => 0,
+        };
+        if width > 0 {
+            let digits: String = chars.iter().skip(i + 2).take(width).collect();
+            let code = (digits.len() == width && digits.chars().all(|d| d.is_ascii_hexdigit()))
+                .then(|| u32::from_str_radix(&digits, 16).ok())
+                .flatten()
+                .filter(|_| width == 4 || digits.starts_with("00"));
+            let ch = code.and_then(char::from_u32).ok_or_else(|| {
+                format!(
+                    "invalid Unicode escape sequence in UTF-8 literal: \\{}{digits}",
+                    chars[i + 1]
+                )
+            })?;
+            out.push(ch);
+            i += 2 + width;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    if out.is_empty() {
+        return Err("a UTF-8 literal must contain at least one character".into());
+    }
+    let mut bytes = out.into_bytes();
+    if bytes.len() > 160 {
+        let mut end = 160;
+        while end > 0 && (bytes[end] & 0xC0) == 0x80 {
+            end -= 1;
+        }
+        bytes.truncate(end);
+    }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -685,7 +741,10 @@ mod tests {
     fn utf8_literals() {
         // LRM example: u'caf\u00E9' represents 'café'
         assert_eq!(toks("u'caf\\u00E9'"), [Tok::Utf8("café".into())]);
-        assert_eq!(toks("U'\\U0001F600'"), [Tok::Utf8(vec![0xF0, 0x9F, 0x98, 0x80])]);
+        assert_eq!(
+            toks("U'\\U0001F600'"),
+            [Tok::Utf8(vec![0xF0, 0x9F, 0x98, 0x80])]
+        );
         // an escaped backslash keeps the sequence as text
         assert_eq!(toks("U'\\\\u00E9'"), [Tok::Utf8("\\u00E9".into())]);
         assert_eq!(toks("UX'C3A9'"), [Tok::Utf8(vec![0xC3, 0xA9])]);
@@ -775,56 +834,4 @@ mod tests {
     fn comma_separators() {
         assert_eq!(toks("A, B; C"), [w("A"), w("B"), w("C")]);
     }
-}
-
-/// Content of a basic UTF-8 literal: the source characters as UTF-8, with
-/// the Unicode escapes \uhhhh and \U00hhhhhh replaced and a backslash
-/// before an escape taken literally (LRM, basic UTF-8 literals). At most
-/// 160 bytes are kept, truncated on a character boundary.
-fn utf8_literal(s: &str) -> std::result::Result<Vec<u8>, String> {
-    let chars: Vec<char> = s.chars().collect();
-    let mut out = String::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if c == '\\' && chars.get(i + 1) == Some(&'\\')
-            && matches!(chars.get(i + 2), Some('u' | 'U'))
-        {
-            out.push('\\');
-            i += 2;
-            continue;
-        }
-        let width = match (c, chars.get(i + 1)) {
-            ('\\', Some('u')) => 4,
-            ('\\', Some('U')) => 8,
-            _ => 0,
-        };
-        if width > 0 {
-            let digits: String = chars.iter().skip(i + 2).take(width).collect();
-            let code = (digits.len() == width && digits.chars().all(|d| d.is_ascii_hexdigit()))
-                .then(|| u32::from_str_radix(&digits, 16).ok())
-                .flatten()
-                .filter(|_| width == 4 || digits.starts_with("00"));
-            let ch = code.and_then(char::from_u32).ok_or_else(|| {
-                format!("invalid Unicode escape sequence in UTF-8 literal: \\{}{digits}", chars[i + 1])
-            })?;
-            out.push(ch);
-            i += 2 + width;
-            continue;
-        }
-        out.push(c);
-        i += 1;
-    }
-    if out.is_empty() {
-        return Err("a UTF-8 literal must contain at least one character".into());
-    }
-    let mut bytes = out.into_bytes();
-    if bytes.len() > 160 {
-        let mut end = 160;
-        while end > 0 && (bytes[end] & 0xC0) == 0x80 {
-            end -= 1;
-        }
-        bytes.truncate(end);
-    }
-    Ok(bytes)
 }

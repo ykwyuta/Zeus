@@ -5,8 +5,8 @@ mod bif;
 mod cics;
 pub(crate) mod conv;
 mod datefmt;
-mod digest;
 pub(crate) mod dfp;
+mod digest;
 mod ere;
 mod plisrt;
 mod record;
@@ -1353,9 +1353,10 @@ impl Machine {
                 }
                 self.write(addr, &b)?;
             }
-            (Ty::Float { dec: true, p }, v @ (Value::Float(_) | Value::Dfp(_) | Value::Fixed { .. }))
-                if self.module.dfp =>
-            {
+            (
+                Ty::Float { dec: true, p },
+                v @ (Value::Float(_) | Value::Dfp(_) | Value::Fixed { .. }),
+            ) if self.module.dfp => {
                 let f = dfp::fmt_for(*p);
                 let d = conv::to_dfp(v).unwrap_or(dfp::Dfp::finite(false, 0, 0));
                 let (d, _) = d.round(f);
@@ -1644,7 +1645,7 @@ impl Machine {
                 Loc {
                     bit: (base as i64 + off) as u64,
                     ty: ty.clone(),
-                    repr: repr,
+                    repr,
                 }
             })
             .collect())
@@ -1809,7 +1810,13 @@ impl Machine {
                 let assign = |me: &mut Self, t: &Option<Target>, v: Vec<u8>| -> R<()> {
                     if let Some(t) = t {
                         let l = me.target_loc(t, act)?;
-                        me.assign_target(t, l, Value::Char(v), &crate::sema::expr::char_any(), act)?;
+                        me.assign_target(
+                            t,
+                            l,
+                            Value::Char(v),
+                            &crate::sema::expr::char_any(),
+                            act,
+                        )?;
                     }
                     Ok(())
                 };
@@ -1853,18 +1860,33 @@ impl Machine {
                 let mut s = Vec::new();
                 for a in args {
                     s.push(match self.eval(a, act)? {
-                        Value::Char(b) => zeus_cobol::ebcdic::decode(&b).trim().to_ascii_uppercase(),
+                        Value::Char(b) => {
+                            zeus_cobol::ebcdic::decode(&b).trim().to_ascii_uppercase()
+                        }
                         _ => std::string::String::new(),
                     });
                 }
                 let get = |k: usize| s.get(k).cloned().unwrap_or_default();
-                let dd = if get(0).is_empty() { "SYSCHK".to_string() } else { get(0) };
-                let org = if get(2).is_empty() { "PS".to_string() } else { get(2) };
+                let dd = if get(0).is_empty() {
+                    "SYSCHK".to_string()
+                } else {
+                    get(0)
+                };
+                let org = if get(2).is_empty() {
+                    "PS".to_string()
+                } else {
+                    get(2)
+                };
                 let rc = if org != "PS" && org != "PO" {
                     8
                 } else {
                     match self.sort_dd(&dd) {
-                        Some(d) if std::fs::write(&d.path, zeus_cobol::ebcdic::encode(&get(1))).is_ok() => 0,
+                        Some(d)
+                            if std::fs::write(&d.path, zeus_cobol::ebcdic::encode(&get(1)))
+                                .is_ok() =>
+                        {
+                            0
+                        }
                         _ => 12,
                     }
                 };
@@ -3264,7 +3286,10 @@ impl Machine {
             info.onkey = self.files[*f as usize].last_key.clone();
         }
         if let Some(x) = PENDING_CONV.with(|p| p.borrow().clone()) {
-            info.subcode = x.0.iter().position(|&c| c == x.1).map_or(0, |i| i as i32 + 1);
+            info.subcode =
+                x.0.iter()
+                    .position(|&c| c == x.1)
+                    .map_or(0, |i| i as i32 + 1);
             info.onsource = x.0;
             info.onchar = x.1;
         }
@@ -3817,10 +3842,22 @@ impl Machine {
         if b == OnSubCode
             && let Some((source, bad)) = PENDING_CONV.with(|p| p.borrow().clone())
         {
-            return Value::int(source.iter().position(|&c| c == bad).map_or(0, |i| i as i64 + 1));
+            return Value::int(
+                source
+                    .iter()
+                    .position(|&c| c == bad)
+                    .map_or(0, |i| i as i64 + 1),
+            );
         }
         if matches!(b, OnUchar | OnUsource | OnWchar | OnWsource) {
-            let src = match self.on_value(if matches!(b, OnUchar | OnWchar) { OnChar } else { OnSource }, act) {
+            let src = match self.on_value(
+                if matches!(b, OnUchar | OnWchar) {
+                    OnChar
+                } else {
+                    OnSource
+                },
+                act,
+            ) {
                 Value::Char(c) => c,
                 _ => Vec::new(),
             };
@@ -3871,7 +3908,11 @@ impl Machine {
             OnSubCode2 => Value::int(i64::from(info.subcode2)),
             // ONOFFSET: Zeus has no machine code; it gives the source line
             // of the statement in the procedure (0 out of context, LRM)
-            OnOffset => Value::int(if info.code == 0 { 0 } else { i64::from(info.online) }),
+            OnOffset => Value::int(if info.code == 0 {
+                0
+            } else {
+                i64::from(info.online)
+            }),
             OnLbound => Value::int(info.onsub.1),
             OnHbound => Value::int(info.onsub.2),
             OnLine => Value::int(i64::from(info.online)),

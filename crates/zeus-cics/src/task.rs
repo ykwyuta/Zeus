@@ -58,19 +58,20 @@ fn abend(code: &str) -> RunError {
 }
 
 /// Abend code for a condition that is not handled.
+///
+/// The codes follow the numbers of the conditions: AEIA (1, ERROR) to
+/// AEIZ (26), AEI0 (27) to AEI9 (36), AEYA (37) to AEYZ (62), AEY0 (63)
+/// to AEY9 (72) and AEXA (73) to AEXZ (98).
 fn abend_code(cond: &str) -> String {
-    match cond {
-        "PGMIDERR" => "AEI0",
-        "MAPFAIL" => "AEI9",
-        "NOTFND" => "AEIM",
-        "DUPREC" => "AEIN",
-        "INVREQ" => "AEIP",
-        "LENGERR" => "AEIV",
-        "FILENOTFOUND" => "AEIL",
-        "QIDERR" => "AEYH",
-        _ => "AEIZ",
+    let c = |first: u8, n: i32| (first + n as u8) as char;
+    match resp_value(cond) {
+        n @ 1..=26 => format!("AEI{}", c(b'A', n - 1)),
+        n @ 27..=36 => format!("AEI{}", c(b'0', n - 27)),
+        n @ 37..=62 => format!("AEY{}", c(b'A', n - 37)),
+        n @ 63..=72 => format!("AEY{}", c(b'0', n - 63)),
+        n @ 73..=98 => format!("AEX{}", c(b'A', n - 73)),
+        _ => "AEIZ".to_string(),
     }
-    .to_string()
 }
 
 /// Condition name -> (EIBRESP).
@@ -78,12 +79,23 @@ fn resp_value(cond: &str) -> i32 {
     zeus_cobol::front::cics::resp_value(cond).unwrap_or(1) as i32
 }
 
+/// Where HANDLE ABEND goes.
+#[derive(Clone)]
+enum AbendExit {
+    Label(u32),
+    Program(String),
+}
+
 #[derive(Default)]
 struct Handlers {
     /// Condition -> label (None: IGNORE CONDITION).
     cond: HashMap<String, Option<u32>>,
     aid: HashMap<String, u32>,
-    abend: Option<u32>,
+    /// The exit of HANDLE ABEND, and whether it is active (an exit that
+    /// was cancelled or taken comes back with RESET).
+    abend: Option<(AbendExit, bool)>,
+    /// What PUSH HANDLE set aside.
+    pushed: Vec<Handlers>,
 }
 
 struct Browse {
@@ -132,6 +144,8 @@ struct State {
     /// key and the record before (None: it was added).
     undo: Vec<(String, Vec<u8>, Option<Vec<u8>>)>,
     abcode: String,
+    /// ABEND CANCEL: no exit gets control.
+    abend_cancel: bool,
 }
 
 pub struct Task {
@@ -266,6 +280,7 @@ fn run_task(
             updates: HashMap::new(),
             undo: Vec::new(),
             abcode: String::new(),
+            abend_cancel: false,
         }),
         db2: std::cell::RefCell::new(None),
         dli: std::cell::RefCell::new(None),
@@ -744,16 +759,32 @@ impl Task {
 
     /// Abends the task, or goes to the HANDLE ABEND label of the program.
     fn raise_abend(&self, call: &ExecCall, code: &str) -> RResult<ExecOutcome> {
-        let mut st = self.st.borrow_mut();
-        st.abcode = code.to_string();
-        if let Some(l) = st
-            .handlers
-            .get_mut(&call.instance)
-            .and_then(|h| h.abend.take())
-        {
-            return Ok(ExecOutcome::Goto(l));
+        self.st.borrow_mut().abcode = code.to_string();
+        match self.abend_exit(call.instance) {
+            Some(o) => Ok(o),
+            None => Err(abend(code)),
         }
-        Err(abend(code))
+    }
+
+    /// The active HANDLE ABEND exit of a program: a label of it, or a
+    /// program that takes its place (with its COMMAREA). The exit is
+    /// deactivated.
+    fn abend_exit(&self, instance: usize) -> Option<ExecOutcome> {
+        let mut st = self.st.borrow_mut();
+        let (exit, active) = st.handlers.get_mut(&instance)?.abend.as_mut()?;
+        if !std::mem::replace(active, false) {
+            return None;
+        }
+        match exit.clone() {
+            AbendExit::Label(l) => Some(ExecOutcome::Goto(l)),
+            AbendExit::Program(p) => {
+                let ca = st.commareas.last().copied().flatten();
+                let chan = st.channel_stack.last().cloned().flatten();
+                st.handlers.remove(&instance);
+                st.xctl = Some((p, ca, chan));
+                Some(ExecOutcome::Return)
+            }
+        }
     }
 
     // ---- commands -------------------------------------------------------
@@ -762,10 +793,18 @@ impl Task {
         let mut st = self.st.borrow_mut();
         let h = st.handlers.entry(call.instance).or_default();
         if call.has("ABEND") {
-            h.abend = match call.arg("LABEL") {
-                Some(ExecArg::Label(l)) => Some(*l),
-                _ => None,
-            };
+            // LABEL, PROGRAM, RESET, or CANCEL (the default)
+            match (call.arg("LABEL"), call.arg("PROGRAM")) {
+                (Some(ExecArg::Label(l)), _) => h.abend = Some((AbendExit::Label(*l), true)),
+                (_, Some(p)) => {
+                    h.abend = Some((AbendExit::Program(Self::text(m, p)), true));
+                }
+                _ => {
+                    if let Some(a) = &mut h.abend {
+                        a.1 = call.has("RESET");
+                    }
+                }
+            }
         } else if call.has("AID") {
             for (name, arg) in &call.options {
                 if name == "AID" {
@@ -799,6 +838,28 @@ impl Task {
         self.finish(m, call, "NORMAL", 0)
     }
 
+    /// PUSH HANDLE sets the handlers of the program aside; POP HANDLE
+    /// brings the last ones back.
+    fn handle_stack(&self, m: &mut Machine, call: &ExecCall) -> RResult<ExecOutcome> {
+        let cond = {
+            let mut st = self.st.borrow_mut();
+            let h = st.handlers.entry(call.instance).or_default();
+            if call.command == "PUSH" {
+                let mut old = std::mem::take(h);
+                h.pushed = std::mem::take(&mut old.pushed);
+                h.pushed.push(old);
+                "NORMAL"
+            } else if let Some(mut old) = h.pushed.pop() {
+                old.pushed = std::mem::take(&mut h.pushed);
+                *h = old;
+                "NORMAL"
+            } else {
+                "INVREQ"
+            }
+        };
+        self.finish(m, call, cond, 0)
+    }
+
     fn ignore(&self, m: &mut Machine, call: &ExecCall) -> RResult<ExecOutcome> {
         let mut st = self.st.borrow_mut();
         let h = st.handlers.entry(call.instance).or_default();
@@ -823,6 +884,10 @@ impl Task {
         match call.command.as_str() {
             "RETURN" => {
                 let top = self.st.borrow().programs.len() == 1;
+                // the next transaction is named at the highest level only
+                if !top && call.has("TRANSID") {
+                    return self.finish(m, call, "INVREQ", 1);
+                }
                 if top {
                     let transid = Self::opt_text(m, call, "TRANSID");
                     let data = ca.map(|(a, l)| m.storage()[a..a + l].to_vec());
@@ -862,8 +927,20 @@ impl Task {
                     self.st.borrow_mut().channels.entry(c.clone()).or_default();
                 }
                 self.link_events(m, true, &program, ca, chan.as_deref());
-                self.run_level(m, &program, ca, chan.clone(), false)?;
+                let r = self.run_level(m, &program, ca, chan.clone(), false);
                 m.storage_mut()[e + eib::CALEN..e + eib::CALEN + 2].copy_from_slice(&saved);
+                if let Err(e) = r {
+                    // an abend of the linked program goes to the exit of
+                    // the program that issued the LINK
+                    let cancelled = self.st.borrow().abend_cancel;
+                    if e.0.starts_with(ABEND) && !cancelled {
+                        self.st.borrow_mut().xctl = None;
+                        if let Some(o) = self.abend_exit(call.instance) {
+                            return Ok(o);
+                        }
+                    }
+                    return Err(e);
+                }
                 self.link_events(m, false, &program, ca, chan.as_deref());
                 self.finish(m, call, "NORMAL", 0)
             }
@@ -1022,13 +1099,15 @@ impl Task {
         } else {
             // SEND FROM: a 3270 data stream (orders and characters), with
             // CTLCHAR as its write control character; a Write starts at
-            // the cursor (ERASE has already erased the screen)
+            // the cursor (ERASE has already erased the screen). Without
+            // CTLCHAR the modified data tags are reset and the keyboard is
+            // restored (SEND, 3270 logical)
             let data = Self::from_data(m, call);
             let wcc = call
                 .arg("CTLCHAR")
                 .map(|a| Self::bytes(m, a))
                 .and_then(|b| b.first().copied())
-                .unwrap_or(0x40);
+                .unwrap_or(0xC3);
             let mut rec = vec![0xF1, wcc];
             rec.extend(data);
             crate::tn3270::apply_write(screen, &rec);
@@ -2037,11 +2116,12 @@ impl ExecHost for Task {
                 self.terminal_setting(m, call)
             }
             "IGNORE" => self.ignore(m, call),
-            "PUSH" | "POP" => self.finish(m, call, "NORMAL", 0),
+            "PUSH" | "POP" => self.handle_stack(m, call),
             "RETURN" | "XCTL" | "LINK" => self.program_control(m, call),
             "ABEND" => {
                 let code = Self::opt_text(m, call, "ABCODE").unwrap_or_else(|| "????".into());
                 if call.has("CANCEL") {
+                    self.st.borrow_mut().abend_cancel = true;
                     return Err(abend(&code));
                 }
                 self.raise_abend(call, &code)

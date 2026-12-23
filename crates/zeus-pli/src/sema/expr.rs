@@ -258,13 +258,21 @@ impl Compiler {
         // if either operand is uchar, the result is uchar (LRM)
         if matches!(a.ty, Ty::Uchar { .. }) || matches!(b.ty, Ty::Uchar { .. }) {
             let len = match (const_len(&a.ty), const_len(&b.ty)) {
-                (Some(x), Some(y)) if matches!(a.ty, Ty::Uchar { .. }) && matches!(b.ty, Ty::Uchar { .. }) => {
+                (Some(x), Some(y))
+                    if matches!(a.ty, Ty::Uchar { .. }) && matches!(b.ty, Ty::Uchar { .. }) =>
+                {
                     Ext::Const(x + y)
                 }
                 _ => Ext::Star,
             };
             let (a, b) = (self.conv(a, &uchar_any()), self.conv(b, &uchar_any()));
-            return mk(Ek::Concat(a, b), Ty::Uchar { len, var: Varying::Varying });
+            return mk(
+                Ek::Concat(a, b),
+                Ty::Uchar {
+                    len,
+                    var: Varying::Varying,
+                },
+            );
         }
         // RULES(IBM): BIT when either operand is a bit string or binary
         // arithmetic, otherwise CHARACTER
@@ -326,14 +334,20 @@ impl Compiler {
         let bad = || self.err(pos, format!("invalid number {text}"));
         // FLOAT(DFP): a decimal floating-point constant keeps its decimal
         // value (it is converted to DFP exactly)
-        if self.m.dfp && !binary && let Some(e) = text.find('E') {
+        if self.m.dfp
+            && !binary
+            && let Some(e) = text.find('E')
+        {
             let mant = &text[..e];
             let exp: i32 = text[e + 1..].parse().map_err(|_| bad())?;
             let (i, f) = mant.split_once('.').unwrap_or((mant, ""));
             let digits = format!("{i}{f}");
             let m: i128 = digits.parse().map_err(|_| bad())?;
             let q = i16::try_from(f.len() as i32 - exp).map_err(|_| bad())?;
-            let p = digits.trim_start_matches('0').len().max(digits.len().min(1));
+            let p = digits
+                .trim_start_matches('0')
+                .len()
+                .max(digits.len().min(1));
             return Ok(mk(
                 Ek::Fixed(m, q),
                 Ty::Float {
@@ -459,20 +473,35 @@ impl Compiler {
             StrKind::Uchar => {
                 let b = text.as_bytes().to_vec();
                 let n = crate::vm::conv::uchar_count(&b) as u32;
-                mk(Ek::Char(b), Ty::Uchar { len: Ext::Const(n), var: Varying::Fixed })
+                mk(
+                    Ek::Char(b),
+                    Ty::Uchar {
+                        len: Ext::Const(n),
+                        var: Varying::Fixed,
+                    },
+                )
             }
             StrKind::UcharHex => {
-                let t: String = text.chars().filter(|c| !c.is_whitespace() && *c != '_').collect();
+                let t: String = text
+                    .chars()
+                    .filter(|c| !c.is_whitespace() && *c != '_')
+                    .collect();
                 let b: Vec<u8> = (0..t.len() / 2 * 2)
                     .step_by(2)
                     .map(|i| u8::from_str_radix(&t[i..i + 2], 16))
                     .collect::<std::result::Result<_, _>>()
                     .map_err(|_| bad())?;
-                if t.len() % 2 != 0 || std::str::from_utf8(&b).is_err() {
+                if !t.len().is_multiple_of(2) || std::str::from_utf8(&b).is_err() {
                     return Err(bad());
                 }
                 let n = crate::vm::conv::uchar_count(&b) as u32;
-                mk(Ek::Char(b), Ty::Uchar { len: Ext::Const(n), var: Varying::Fixed })
+                mk(
+                    Ek::Char(b),
+                    Ty::Uchar {
+                        len: Ext::Const(n),
+                        var: Varying::Fixed,
+                    },
+                )
             }
             StrKind::Hex | StrKind::WideHex => {
                 // the break character _ may separate the digits (LRM)
@@ -708,7 +737,9 @@ impl Compiler {
         let [(name, lists)] = &r.parts[..] else {
             return None;
         };
-        if name != "TYPE" || r.locator.is_some() || self.resolve_var(std::slice::from_ref(name)).is_some()
+        if name != "TYPE"
+            || r.locator.is_some()
+            || self.resolve_var(std::slice::from_ref(name)).is_some()
         {
             return None;
         }
@@ -1454,12 +1485,7 @@ impl Compiler {
 
     /// The area and the located type of an OFFSET with LOCATES: the area
     /// given, else the one in its OFFSET attribute.
-    pub fn locates_area(
-        &mut self,
-        xr: &Ref,
-        a: Option<&ast::Expr>,
-        pos: Pos,
-    ) -> Result<(Ref, Ty)> {
+    pub fn locates_area(&mut self, xr: &Ref, a: Option<&ast::Expr>, pos: Pos) -> Result<(Ref, Ty)> {
         let Some(&h) = self.locates.get(&xr.var) else {
             return Err(self.err(pos, "an OFFSET with the LOCATES attribute is needed"));
         };
@@ -1518,7 +1544,9 @@ impl Compiler {
                     continue;
                 }
                 let (crate::ir::Bound::Const(l), crate::ir::Bound::Const(u)) = (d.lb, d.ub) else {
-                    return Err(self.err(pos, "LOCSTG with non-constant bounds is not supported yet"));
+                    return Err(
+                        self.err(pos, "LOCSTG with non-constant bounds is not supported yet")
+                    );
                 };
                 n *= (u - l + 1).max(0) as u32;
             }
@@ -1750,16 +1778,26 @@ impl Compiler {
                 let y = structure(self, args.get(1))?;
                 let op = match args.get(2) {
                     None => CmpOp::Eq,
-                    Some(ast::Expr::Str { text, .. }) => match text.to_ascii_uppercase().as_str() {
-                        "EQ" => CmpOp::Eq,
-                        "NE" => CmpOp::Ne,
-                        "LT" => CmpOp::Lt,
-                        "LE" => CmpOp::Le,
-                        "GT" => CmpOp::Gt,
-                        "GE" => CmpOp::Ge,
-                        _ => return Err(self.err(pos, "ALLCOMPARE: the third argument must be EQ, LE, LT, GT, GE or NE")),
-                    },
-                    Some(_) => return Err(self.err(pos, "ALLCOMPARE: the third argument must be a CHAR(2) constant")),
+                    Some(ast::Expr::Str { text, .. }) => {
+                        match text.to_ascii_uppercase().as_str() {
+                            "EQ" => CmpOp::Eq,
+                            "NE" => CmpOp::Ne,
+                            "LT" => CmpOp::Lt,
+                            "LE" => CmpOp::Le,
+                            "GT" => CmpOp::Gt,
+                            "GE" => CmpOp::Ge,
+                            _ => return Err(self.err(
+                                pos,
+                                "ALLCOMPARE: the third argument must be EQ, LE, LT, GT, GE or NE",
+                            )),
+                        }
+                    }
+                    Some(_) => {
+                        return Err(self.err(
+                            pos,
+                            "ALLCOMPARE: the third argument must be a CHAR(2) constant",
+                        ));
+                    }
                 };
                 fn leaves(m: &crate::ir::Module, v: VarId, out: &mut Vec<VarId>) {
                     let members = &m.vars[v as usize].members;
@@ -1778,13 +1816,31 @@ impl Compiler {
                 let flat = |c: &Self, r: &Ref, l: &[VarId]| {
                     r.subs.is_empty() && l.iter().all(|&v| c.m.vars[v as usize].dims.is_empty())
                 };
-                if lx.len() != ly.len() || lx.len() < 2 || !flat(self, &x, &lx) || !flat(self, &y, &ly) {
+                if lx.len() != ly.len()
+                    || lx.len() < 2
+                    || !flat(self, &x, &lx)
+                    || !flat(self, &y, &ly)
+                {
                     return Err(self.err(pos, "ALLCOMPARE of these structures is not supported yet (similar structures of scalars only)"));
                 }
                 let mut acc: Option<Expr> = None;
                 for (a, b) in lx.iter().zip(&ly) {
-                    let ea = self.load(Ref { var: *a, subs: Vec::new(), locator: x.locator.clone() }, pos)?;
-                    let eb = self.load(Ref { var: *b, subs: Vec::new(), locator: y.locator.clone() }, pos)?;
+                    let ea = self.load(
+                        Ref {
+                            var: *a,
+                            subs: Vec::new(),
+                            locator: x.locator.clone(),
+                        },
+                        pos,
+                    )?;
+                    let eb = self.load(
+                        Ref {
+                            var: *b,
+                            subs: Vec::new(),
+                            locator: y.locator.clone(),
+                        },
+                        pos,
+                    )?;
                     let c = self.compare(op, ea, eb);
                     acc = Some(match acc {
                         None => c,
@@ -1918,9 +1974,7 @@ impl Compiler {
                     return Err(self.err(pos, "VARGSIZE needs one argument"));
                 };
                 let size = match x {
-                    ast::Expr::Ref(r)
-                        if self.resolve_var(&self.ref_names(r)).is_some() =>
-                    {
+                    ast::Expr::Ref(r) if self.resolve_var(&self.ref_names(r)).is_some() => {
                         let rr = self.reference(r, true)?;
                         match &self.m.vars[rr.var as usize].ty {
                             Some(t) => t.storage(true).0,
@@ -1966,7 +2020,11 @@ impl Compiler {
                     let mut rr = self.reference(r, true)?;
                     let var = &self.m.vars[rr.var as usize];
                     let size = match &var.ty {
-                        Some(t @ Ty::Fixed { dec: false, q: 0, .. }) => t.storage(true).0,
+                        Some(
+                            t @ Ty::Fixed {
+                                dec: false, q: 0, ..
+                            },
+                        ) => t.storage(true).0,
                         _ => {
                             return Err(self.err(pos, "REGEX: i and j must be REAL FIXED BIN(p,0)"));
                         }
@@ -1975,12 +2033,17 @@ impl Compiler {
                         ([], _) => (1, size),
                         ([d], [None]) => match (d.lb, d.ub) {
                             (crate::ir::Bound::Const(l), crate::ir::Bound::Const(u)) => {
-                                rr.subs = vec![Some(mk(Ek::Fixed(i128::from(l), 0), Ty::fixed_bin(31, 0)))];
+                                rr.subs = vec![Some(mk(
+                                    Ek::Fixed(i128::from(l), 0),
+                                    Ty::fixed_bin(31, 0),
+                                ))];
                                 // the stride is in bits
                                 ((u - l + 1).max(0) as u32, d.stride / 8)
                             }
                             _ => {
-                                return Err(self.err(pos, "REGEX: arrays need constant bounds here"));
+                                return Err(
+                                    self.err(pos, "REGEX: arrays need constant bounds here")
+                                );
                             }
                         },
                         _ => return Err(self.err(pos, "REGEX: i and j must be scalars or vectors")),
@@ -2031,10 +2094,15 @@ impl Compiler {
                     None => None,
                 };
                 let len = match &x.ty {
-                    Ty::Wchar { len: Ext::Const(n), var: Varying::Fixed, .. } => {
-                        Some(if *n == 0 { 0 } else { 2 * n + 2 })
-                    }
-                    Ty::Char { len: Ext::Const(n), var: Varying::Fixed } => Some(*n),
+                    Ty::Wchar {
+                        len: Ext::Const(n),
+                        var: Varying::Fixed,
+                        ..
+                    } => Some(if *n == 0 { 0 } else { 2 * n + 2 }),
+                    Ty::Char {
+                        len: Ext::Const(n),
+                        var: Varying::Fixed,
+                    } => Some(*n),
                     _ => None,
                 };
                 let ty = match (y, len) {
@@ -2205,24 +2273,26 @@ impl Compiler {
         // value arguments (HEX: the bytes of GRAPHIC and WIDECHAR)
         let mut xs = Vec::new();
         for a in args {
-            xs.push(if matches!(
-                b,
-                Hex | Unspec
-                    | Rank
-                    | Ulength
-                    | Ulength8
-                    | Ulength16
-                    | Upos
-                    | Usubstr
-                    | Usupplementary
-                    | Uvalid
-                    | Uwidth
-                    | Utf8
-            ) {
-                self.expr_wide(a)?
-            } else {
-                self.expr(a)?
-            });
+            xs.push(
+                if matches!(
+                    b,
+                    Hex | Unspec
+                        | Rank
+                        | Ulength
+                        | Ulength8
+                        | Ulength16
+                        | Upos
+                        | Usubstr
+                        | Usupplementary
+                        | Uvalid
+                        | Uwidth
+                        | Utf8
+                ) {
+                    self.expr_wide(a)?
+                } else {
+                    self.expr(a)?
+                },
+            );
         }
         let consts: Vec<Option<i64>> = args.iter().map(|a| self.const_int(a)).collect();
         let tys: Vec<Ty> = xs.iter().map(|x| x.ty.clone()).collect();
@@ -2239,7 +2309,10 @@ impl Compiler {
                 Length | ByteLength | LowerAscii | UpperAscii | LowerLatin1 | UpperLatin1
                 | FoldedFullMatch | FoldedSimpleMatch => {}
                 _ => {
-                    return Err(self.err(pos, format!("a UCHAR argument to {b:?} is not supported yet")));
+                    return Err(self.err(
+                        pos,
+                        format!("a UCHAR argument to {b:?} is not supported yet"),
+                    ));
                 }
             }
         }
@@ -2248,7 +2321,10 @@ impl Compiler {
                 return Ok(mk(Ek::Builtin(b, xs), rt));
             }
             ByteLength | LowerAscii | UpperAscii | LowerLatin1 | UpperLatin1 => {
-                let x = xs.into_iter().next().ok_or_else(|| self.err(pos, format!("{b:?} needs an argument")))?;
+                let x = xs
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| self.err(pos, format!("{b:?} needs an argument")))?;
                 if !uchar(&x.ty) {
                     return Err(self.err(pos, format!("{b:?} requires a UCHAR argument")));
                 }
@@ -2331,16 +2407,18 @@ impl Compiler {
                 vec![x, c]
             }
             Utf8ToWchar | MemUvalid8 | MemUvalid16 | MemCu12 | MemCu14 | MemCu21 | MemCu24
-            | MemCu41 | MemCu42 | MemConvert | NullEntry | EntryAddr | Checksum | FileOpen | FileRead | FileWrite | FileSeek | FileTell | FileId
-            | FileNew | FileDdTest | FileDdInt | FileDdWord | Repattern | Utf8Stg | ThreadId => xs,
+            | MemCu41 | MemCu42 | MemConvert | NullEntry | EntryAddr | Checksum | FileOpen
+            | FileRead | FileWrite | FileSeek | FileTell | FileId | FileNew | FileDdTest
+            | FileDdInt | FileDdWord | Repattern | Utf8Stg | ThreadId => xs,
             SubTo | Upos | Usubstr | Uwidth => {
                 let mut it = xs.into_iter();
                 let mut v = vec![it.next().unwrap()];
                 v.extend(it.map(|x| int(self, x)));
                 v
             }
-            Erf | Erfc | Gamma | LogGamma | Sqrt | SqrtF | Exp | Log | Log2 | Log10 | Sin | Cos | Tan
-            | Sinh | Cosh | Tanh | Asin | Acos | Atan | Atanh | Sind | Cosd | Tand | Atand => xs
+            Erf | Erfc | Gamma | LogGamma | Sqrt | SqrtF | Exp | Log | Log2 | Log10 | Sin | Cos
+            | Tan | Sinh | Cosh | Tanh | Asin | Acos | Atan | Atanh | Sind | Cosd | Tand
+            | Atand => xs
                 .into_iter()
                 .map(|x| {
                     let x = self.to_arith(x);

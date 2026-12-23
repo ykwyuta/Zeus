@@ -258,6 +258,16 @@ impl Toolchain {
         self.run_in(Path::new("."), program, parm)
     }
 
+    /// Whether a compile that ended with `code` left a program to run. The
+    /// z/OS return codes up to 4 are warnings; `cobc` has no such scale and
+    /// ends with 1 for an error.
+    pub fn compiled(&self, code: i32) -> bool {
+        match self {
+            Toolchain::GnuCobol { .. } => code == 0,
+            _ => (0..=4).contains(&code),
+        }
+    }
+
     /// Command running the compiled program inside `dir` with optional JCL `PARM=` text.
     /// The executable a native toolchain leaves for a program (it holds
     /// the whole run-time, about 170 MB in a debug build).
@@ -388,5 +398,20 @@ fn gnucobol_needs(cmd: &mut Command, program: &str, needs: &[Need]) {
                 cmd.arg("-fno-ec=data-incompatible");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_cobc_compile_is_not_a_warning() {
+        let cobc = Toolchain::gnucobol(None);
+        assert!(cobc.compiled(0));
+        assert!(!cobc.compiled(1));
+        let zcobc = Toolchain::zeus(PathBuf::from("zcobc"));
+        assert!(zcobc.compiled(4));
+        assert!(!zcobc.compiled(8));
     }
 }
