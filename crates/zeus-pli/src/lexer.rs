@@ -154,7 +154,8 @@ pub fn prepare(text: &str, opts: &LexOptions) -> (String, (usize, usize)) {
         let line = line.trim_end_matches('\r');
         if header {
             let u = line.trim_start().to_ascii_uppercase();
-            if u.starts_with("*PROCESS") || u.starts_with("%PROCESS") || procinc_name(&u).is_some() {
+            if u.starts_with("*PROCESS") || u.starts_with("%PROCESS") || procinc_name(&u).is_some()
+            {
                 if let Some(m) = margins_option(&u) {
                     margins = m;
                 }
@@ -165,7 +166,10 @@ pub fn prepare(text: &str, opts: &LexOptions) -> (String, (usize, usize)) {
         }
         // %LINE in columns 1-5 is a directive, outside the margins
         // (LRM, %LINE directive); lib.rs checks it against LINEDIR
-        if line.get(..5).is_some_and(|h| h.eq_ignore_ascii_case("%LINE")) {
+        if line
+            .get(..5)
+            .is_some_and(|h| h.eq_ignore_ascii_case("%LINE"))
+        {
             out.push('\n');
             continue;
         }
@@ -671,7 +675,13 @@ pub fn procinc_name(line: &str) -> Option<String> {
 /// %PROCINC data set may hold only %PROCESS and %PROCINC lines and blank
 /// lines (Programming Guide); anything else is an error.
 pub fn process_lines(text: &str, dirs: &[PathBuf]) -> std::result::Result<Vec<String>, String> {
-    fn walk(text: &str, dirs: &[PathBuf], top: bool, depth: u32, out: &mut Vec<String>) -> std::result::Result<(), String> {
+    fn walk(
+        text: &str,
+        dirs: &[PathBuf],
+        top: bool,
+        depth: u32,
+        out: &mut Vec<String>,
+    ) -> std::result::Result<(), String> {
         if depth > 16 {
             return Err("%PROCINC is nested too deeply".into());
         }
@@ -683,7 +693,8 @@ pub fn process_lines(text: &str, dirs: &[PathBuf]) -> std::result::Result<Vec<St
             } else if let Some(name) = procinc_name(&u) {
                 let path = find_include(dirs, &name)
                     .ok_or_else(|| format!("%PROCINC {name} is not found"))?;
-                let inner = std::fs::read_to_string(&path).map_err(|e| format!("%PROCINC {name}: {e}"))?;
+                let inner =
+                    std::fs::read_to_string(&path).map_err(|e| format!("%PROCINC {name}: {e}"))?;
                 walk(&inner, dirs, false, depth + 1, out)?;
             } else if top {
                 break;

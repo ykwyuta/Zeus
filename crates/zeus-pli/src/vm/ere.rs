@@ -65,7 +65,11 @@ impl Parser<'_> {
             self.i += 1;
             v.push(self.concat()?);
         }
-        Ok(if v.len() == 1 { v.pop().unwrap() } else { Node::Alt(v) })
+        Ok(if v.len() == 1 {
+            v.pop().unwrap()
+        } else {
+            Node::Alt(v)
+        })
     }
 
     fn concat(&mut self) -> Result<Node, Invalid> {
@@ -89,7 +93,11 @@ impl Parser<'_> {
         while self.peek().is_some_and(|c| c.is_ascii_digit()) {
             self.i += 1;
         }
-        self.s[start..self.i].iter().collect::<String>().parse().ok()
+        self.s[start..self.i]
+            .iter()
+            .collect::<String>()
+            .parse()
+            .ok()
     }
 
     fn quantified(&mut self, mut atom: Node) -> Result<Node, Invalid> {
@@ -103,7 +111,11 @@ impl Parser<'_> {
                     let min = self.number().ok_or(Invalid)?;
                     let max = if self.peek() == Some(',') {
                         self.i += 1;
-                        if self.peek() == Some('}') { None } else { Some(self.number().ok_or(Invalid)?) }
+                        if self.peek() == Some('}') {
+                            None
+                        } else {
+                            Some(self.number().ok_or(Invalid)?)
+                        }
                     } else {
                         Some(min)
                     };
@@ -207,12 +219,19 @@ fn named(n: &str, c: char) -> bool {
 impl Regex {
     pub fn new(p: &str) -> Result<Regex, Invalid> {
         let s: Vec<char> = p.chars().collect();
-        let mut ps = Parser { s: &s, i: 0, groups: 0 };
+        let mut ps = Parser {
+            s: &s,
+            i: 0,
+            groups: 0,
+        };
         let node = ps.alt()?;
         if ps.i != s.len() {
             return Err(Invalid);
         }
-        Ok(Regex { node, groups: ps.groups })
+        Ok(Regex {
+            node,
+            groups: ps.groups,
+        })
     }
 
     /// The POSIX match in `x` starting the search at `from` (0-based).
@@ -354,9 +373,7 @@ impl Matcher<'_> {
                 caps[g] = saved;
                 Ok(())
             }
-            Node::Repeat(inner, min, max) => {
-                self.repeat(inner, *min, *max, 0, pos, rest, caps, k)
-            }
+            Node::Repeat(inner, min, max) => self.repeat(inner, *min, *max, 0, pos, rest, caps, k),
             _ => unreachable!(),
         }
     }
@@ -406,7 +423,10 @@ mod tests {
         assert_eq!(find("All(a|e)n", x, 3).unwrap()[0], Some((8, 5)));
         assert_eq!(find("All(a|e)n", x, 9).unwrap()[0], Some((19, 5)));
         assert!(find("All(a|e)n", x, 20).is_none());
-        assert_eq!(find("[hc]+at", "the cat in the hat", 0).unwrap()[0], Some((4, 3)));
+        assert_eq!(
+            find("[hc]+at", "the cat in the hat", 0).unwrap()[0],
+            Some((4, 3))
+        );
     }
 
     #[test]

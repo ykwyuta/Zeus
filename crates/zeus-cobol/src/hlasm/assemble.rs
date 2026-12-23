@@ -1484,13 +1484,21 @@ fn compile_layout(
                 _ => return Err(s.error("supported RMODE declarations are 24 and ANY")),
             }
         }
-        if s.op == "COM" && !symbol_name(&s.label) && !s.label.is_empty() && !s.label.starts_with('.') {
+        if s.op == "COM"
+            && !symbol_name(&s.label)
+            && !s.label.is_empty()
+            && !s.label.starts_with('.')
+        {
             return Err(s.error("COM name must be an ordinary or sequence symbol"));
         }
         if s.op == "COM" {
             // a common section: laid out like a control section; its
             // statements are not assembled into object code (LRM)
-            let label = if symbol_name(&s.label) { s.label.clone() } else { String::new() };
+            let label = if symbol_name(&s.label) {
+                s.label.clone()
+            } else {
+                String::new()
+            };
             current_control = format!("$C:$COM:{label}");
             common_controls.insert(current_control.clone());
             section_types.insert(current_control.clone(), "COM".to_string());

@@ -821,9 +821,13 @@ impl Compiler {
                 // CHARACTER or BIT without a length takes the length of
                 // the value (LRM, VALUE attribute: "Dcl Title2 char
                 // value('SCIDS'); /* is CHAR(5) */")
-                let unsized_string = has(attrs, |a| matches!(a, Attr::Character(None) | Attr::Bit(None)));
+                let unsized_string = has(attrs, |a| {
+                    matches!(a, Attr::Character(None) | Attr::Bit(None))
+                });
                 let ty = match (unsized_string, x.ty.str_len()) {
-                    (true, Some(l @ Ext::Const(_))) if ty.is_char() || ty.is_bit() => ty.with_len(l),
+                    (true, Some(l @ Ext::Const(_))) if ty.is_char() || ty.is_bit() => {
+                        ty.with_len(l)
+                    }
                     _ => ty,
                 };
                 let x = self.conv(x, &ty);
@@ -1073,7 +1077,8 @@ impl Compiler {
                     self.valuesets.insert(id, (false, v.clone()));
                 }
                 Attr::ValueRange(x, y) => {
-                    self.valuesets.insert(id, (true, vec![x.clone(), y.clone()]));
+                    self.valuesets
+                        .insert(id, (true, vec![x.clone(), y.clone()]));
                 }
                 Attr::Locates(d) => {
                     let (d, name, pos) = (d.clone(), it.name.clone(), it.pos);
@@ -1147,18 +1152,26 @@ impl Compiler {
                 && (matches!(ty, Ty::Pointer | Ty::Offset(_) | Ty::Area(_))
                     || matches!(&ty, Ty::Wchar { var, .. } | Ty::Uchar { var, .. } if *var != Varying::Fixed))
             {
-                return Err(self.err(it.pos, format!(
-                    "LITTLEENDIAN of {} is not supported (Zeus stores it big-endian)", it.name
-                )));
+                return Err(self.err(
+                    it.pos,
+                    format!(
+                        "LITTLEENDIAN of {} is not supported (Zeus stores it big-endian)",
+                        it.name
+                    ),
+                ));
             }
             if repr & crate::ir::REPR_IEEE != 0
                 && matches!(ty, Ty::Float { .. } | Ty::Complex(_))
                 && !matches!(ty.storage(true).0, 4 | 8)
                 && !matches!(&ty, Ty::Complex(t) if matches!(t.storage(true).0, 4 | 8))
             {
-                return Err(self.err(it.pos, format!(
-                    "IEEE extended floating point of {} is not supported", it.name
-                )));
+                return Err(self.err(
+                    it.pos,
+                    format!(
+                        "IEEE extended floating point of {} is not supported",
+                        it.name
+                    ),
+                ));
             }
             let v = &mut self.m.vars[id as usize];
             v.ty = Some(ty);
@@ -1449,9 +1462,21 @@ fn pair(units: &[Unit]) -> (Unit, Vec<u64>) {
 fn overlay(units: &[Unit]) -> (Unit, Vec<u64>) {
     let base = units.iter().map(|u| u.off).min().unwrap_or(0);
     let offs: Vec<u64> = units.iter().map(|u| u.off - base).collect();
-    let len = units.iter().zip(&offs).map(|(u, o)| o + u.len).max().unwrap_or(0);
+    let len = units
+        .iter()
+        .zip(&offs)
+        .map(|(u, o)| o + u.len)
+        .max()
+        .unwrap_or(0);
     let align = units.iter().map(|u| u.align).max().unwrap_or(1);
-    (Unit { len, align, off: base }, offs)
+    (
+        Unit {
+            len,
+            align,
+            off: base,
+        },
+        offs,
+    )
 }
 
 #[cfg(test)]
@@ -1541,13 +1566,22 @@ mod mapping_tests {
 /// as a mark for BY DIMACROSS and LBOUNDACROSS / HBOUNDACROSS.
 fn dimacross(g: &mut [DeclItem]) -> std::result::Result<(), (Pos, String)> {
     for i in 0..g.len() {
-        let Some(k) = g[i].attrs.iter().position(|a| matches!(a, Attr::DimAcross(_))) else {
+        let Some(k) = g[i]
+            .attrs
+            .iter()
+            .position(|a| matches!(a, Attr::DimAcross(_)))
+        else {
             continue;
         };
         let dims = match &g[i].attrs[k] {
             Attr::DimAcross(Some(b)) if g[i].dims.is_empty() => b.clone(),
             Attr::DimAcross(None) if !g[i].dims.is_empty() => std::mem::take(&mut g[i].dims),
-            _ => return Err((g[i].pos, format!("DIMACROSS of {} needs one dimension list", g[i].name))),
+            _ => {
+                return Err((
+                    g[i].pos,
+                    format!("DIMACROSS of {} needs one dimension list", g[i].name),
+                ));
+            }
         };
         g[i].attrs[k] = Attr::DimAcross(None);
         let level = g[i].level;
@@ -1557,7 +1591,10 @@ fn dimacross(g: &mut [DeclItem]) -> std::result::Result<(), (Pos, String)> {
             .map(|d| d.level)
             .min();
         let Some(child) = child else {
-            return Err((g[i].pos, format!("DIMACROSS is valid only on structures: {}", g[i].name)));
+            return Err((
+                g[i].pos,
+                format!("DIMACROSS is valid only on structures: {}", g[i].name),
+            ));
         };
         for d in g[i + 1..].iter_mut().take_while(|d| d.level > level) {
             if d.level != child {

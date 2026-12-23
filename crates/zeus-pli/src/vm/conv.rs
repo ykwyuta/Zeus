@@ -196,7 +196,9 @@ impl Machine {
         // FLOAT DECIMAL under FLOAT(DFP)
         let dfp_target = self.module.dfp && matches!(to, Ty::Float { dec: true, .. });
         if dfp_target {
-            let Ty::Float { p, .. } = to else { unreachable!() };
+            let Ty::Float { p, .. } = to else {
+                unreachable!()
+            };
             let v = self.arith_value(v, from, act)?;
             let Some(d) = to_dfp(&v) else {
                 return err(format!("cannot convert {v:?} to FLOAT DECIMAL"));
@@ -256,7 +258,16 @@ impl Machine {
                 Ty::Wchar { graphic: false, .. } => {
                     let text = std::string::String::from_utf8_lossy(&b).into_owned();
                     let w: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
-                    self.convert(Value::Char(w), &Ty::Wchar { len: Ext::Const(0), var: crate::types::Var::Varying, graphic: false }, to, act)
+                    self.convert(
+                        Value::Char(w),
+                        &Ty::Wchar {
+                            len: Ext::Const(0),
+                            var: crate::types::Var::Varying,
+                            graphic: false,
+                        },
+                        to,
+                        act,
+                    )
                 }
                 _ => {
                     let text = std::string::String::from_utf8_lossy(&b).into_owned();
@@ -288,7 +299,9 @@ impl Machine {
                     std::string::String::from_utf16_lossy(&units).into_bytes()
                 }
                 (v, _) => {
-                    let Value::Char(s) = self.convert(v, from, &crate::sema::expr::char_any(), act)? else {
+                    let Value::Char(s) =
+                        self.convert(v, from, &crate::sema::expr::char_any(), act)?
+                    else {
                         return err("uchar value");
                     };
                     ebcdic_text(&s).into_bytes()
@@ -608,11 +621,17 @@ impl Machine {
             }
             ArOp::Pow => {
                 let (fa, fb) = (a.to_f64(), b.to_f64());
-                Some(Dfp::from_f64(if fb.fract() == 0.0 { fa.powi(fb as i32) } else { fa.powf(fb) }))
+                Some(Dfp::from_f64(if fb.fract() == 0.0 {
+                    fa.powi(fb as i32)
+                } else {
+                    fa.powf(fb)
+                }))
             }
         };
         let Some(r) = r else {
-            return err("FLOAT DECIMAL extended precision (more than 16 digits) under FLOAT(DFP) is not supported");
+            return err(
+                "FLOAT DECIMAL extended precision (more than 16 digits) under FLOAT(DFP) is not supported",
+            );
         };
         let (r, over) = r.round(f);
         if over && self.enabled_now(act, cond::OVERFLOW) {
@@ -1042,11 +1061,13 @@ pub fn to_dfp(v: &Value) -> Option<super::dfp::Dfp> {
                 None => Dfp::from_f64(v.as_f64()),
             }
         }
-        Value::Fixed { m, q, dec: false } => match 5i128.checked_pow(*q as u32).and_then(|f| m.checked_mul(f)) {
-            // m / 2^q = m * 5^q / 10^q
-            Some(x) => Dfp::finite(x < 0, x.unsigned_abs(), -i32::from(*q)),
-            None => Dfp::from_f64(v.as_f64()),
-        },
+        Value::Fixed { m, q, dec: false } => {
+            match 5i128.checked_pow(*q as u32).and_then(|f| m.checked_mul(f)) {
+                // m / 2^q = m * 5^q / 10^q
+                Some(x) => Dfp::finite(x < 0, x.unsigned_abs(), -i32::from(*q)),
+                None => Dfp::from_f64(v.as_f64()),
+            }
+        }
         Value::Float(f) => Dfp::from_f64(*f),
         Value::Cplx(c) => return to_dfp(&c.0),
         _ => return None,

@@ -1037,7 +1037,10 @@ impl Pp<'_> {
                             None => (1, value(self, part)?),
                         };
                         if u < l {
-                            return Err(self.err(pos, "a preprocessor array bound is less than its lower bound"));
+                            return Err(self.err(
+                                pos,
+                                "a preprocessor array bound is less than its lower bound",
+                            ));
                         }
                         bounds.push((l, u));
                     }
@@ -1209,11 +1212,17 @@ impl Pp<'_> {
                         Some(e) => self.eval(e, locals)?.num(),
                         None if arr.bounds.len() == 1 => 1,
                         None => {
-                            return Err(self.err(r.pos, format!("{name} of a multi-dimensional array needs the dimension")));
+                            return Err(self.err(
+                                r.pos,
+                                format!("{name} of a multi-dimensional array needs the dimension"),
+                            ));
                         }
                     };
-                    let Some(&(l, u)) = usize::try_from(y - 1).ok().and_then(|k| arr.bounds.get(k)) else {
-                        return Err(self.err(r.pos, format!("{name}: the array has no dimension {y}")));
+                    let Some(&(l, u)) = usize::try_from(y - 1).ok().and_then(|k| arr.bounds.get(k))
+                    else {
+                        return Err(
+                            self.err(r.pos, format!("{name}: the array has no dimension {y}"))
+                        );
                     };
                     return Ok(Val::Fixed(match name.as_str() {
                         "HBOUND" => u,
@@ -1238,7 +1247,10 @@ impl Pp<'_> {
                     let subs: Vec<i64> = args.iter().map(Val::num).collect();
                     return match arr.index(&subs) {
                         Some(k) => Ok(arr.vals[k].clone()),
-                        None => Err(self.err(r.pos, format!("{name}: subscript out of range or wrong in number"))),
+                        None => Err(self.err(
+                            r.pos,
+                            format!("{name}: subscript out of range or wrong in number"),
+                        )),
                     };
                 }
                 if let Some(p) = self.procs.get(&name).cloned() {
@@ -1355,9 +1367,19 @@ impl Pp<'_> {
                             let is_char = self.chars.contains(r.name());
                             let arr = self.arrays.get_mut(r.name()).unwrap();
                             let Some(k) = arr.index(&subs) else {
-                                return Err(self.err(s.pos, format!("{}: subscript out of range or wrong in number", r.name())));
+                                return Err(self.err(
+                                    s.pos,
+                                    format!(
+                                        "{}: subscript out of range or wrong in number",
+                                        r.name()
+                                    ),
+                                ));
                             };
-                            arr.vals[k] = if is_char { Val::Char(v.text()) } else { Val::Fixed(v.num()) };
+                            arr.vals[k] = if is_char {
+                                Val::Char(v.text())
+                            } else {
+                                Val::Fixed(v.num())
+                            };
                             continue;
                         }
                         self.assign(r.name(), v.clone(), locals);

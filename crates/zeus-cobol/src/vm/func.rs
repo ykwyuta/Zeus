@@ -482,7 +482,8 @@ impl Machine {
                     None => None,
                 };
                 let utf8_arg = matches!(vals.first(), Some(Val::Item(DataType::Utf8 { .. }, _)));
-                if ccsid == Some(1208) || (ccsid.is_none() && utf8_arg && func == Func::NationalOf) {
+                if ccsid == Some(1208) || (ccsid.is_none() && utf8_arg && func == Func::NationalOf)
+                {
                     return Ok(match (func, vals.first()) {
                         (Func::NationalOf, Some(Val::Item(DataType::Utf8 { .. }, b))) => {
                             super::data::national_of_utf8(b)

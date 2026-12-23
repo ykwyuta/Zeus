@@ -685,7 +685,10 @@ mod tests {
     fn utf8_literals() {
         // LRM example: u'caf\u00E9' represents 'café'
         assert_eq!(toks("u'caf\\u00E9'"), [Tok::Utf8("café".into())]);
-        assert_eq!(toks("U'\\U0001F600'"), [Tok::Utf8(vec![0xF0, 0x9F, 0x98, 0x80])]);
+        assert_eq!(
+            toks("U'\\U0001F600'"),
+            [Tok::Utf8(vec![0xF0, 0x9F, 0x98, 0x80])]
+        );
         // an escaped backslash keeps the sequence as text
         assert_eq!(toks("U'\\\\u00E9'"), [Tok::Utf8("\\u00E9".into())]);
         assert_eq!(toks("UX'C3A9'"), [Tok::Utf8(vec![0xC3, 0xA9])]);
@@ -787,7 +790,8 @@ fn utf8_literal(s: &str) -> std::result::Result<Vec<u8>, String> {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        if c == '\\' && chars.get(i + 1) == Some(&'\\')
+        if c == '\\'
+            && chars.get(i + 1) == Some(&'\\')
             && matches!(chars.get(i + 2), Some('u' | 'U'))
         {
             out.push('\\');
@@ -806,7 +810,10 @@ fn utf8_literal(s: &str) -> std::result::Result<Vec<u8>, String> {
                 .flatten()
                 .filter(|_| width == 4 || digits.starts_with("00"));
             let ch = code.and_then(char::from_u32).ok_or_else(|| {
-                format!("invalid Unicode escape sequence in UTF-8 literal: \\{}{digits}", chars[i + 1])
+                format!(
+                    "invalid Unicode escape sequence in UTF-8 literal: \\{}{digits}",
+                    chars[i + 1]
+                )
             })?;
             out.push(ch);
             i += 2 + width;

@@ -288,9 +288,7 @@ impl Parser {
                         | StrKind::Hex
                         | StrKind::WideHex
                         | StrKind::UcharHex
-                        | StrKind::Uchar => {
-                            text.repeat(n)
-                        }
+                        | StrKind::Uchar => text.repeat(n),
                         _ => text,
                     };
                     return Ok(Expr::Str { text, kind, pos });
@@ -870,9 +868,8 @@ impl Parser {
                 "BIGENDIAN" | "NATIVE" => Attr::Endian(false),
                 "IEEE" => Attr::Ieee(true),
                 "HEXADEC" => Attr::Ieee(false),
-                "NOINIT" | "NOINITIAL" | "ASSEMBLER"
-                | "LOCAL" | "CONSTANT" | "LIMITED" | "INONLY" | "INOUT"
-                | "OUTONLY" => continue,
+                "NOINIT" | "NOINITIAL" | "ASSEMBLER" | "LOCAL" | "CONSTANT" | "LIMITED"
+                | "INONLY" | "INOUT" | "OUTONLY" => continue,
                 _ => {
                     self.i -= 1;
                     return Ok(attrs);
@@ -1667,7 +1664,8 @@ impl Parser {
                 // the procedures of a package; RESERVES(names) is kept for
                 // the RESERVED variables
                 while !self.is_op(";") {
-                    if self.is_word("RESERVES") && matches!(self.tok_at(1), Tok::Op(o) if *o == "(") {
+                    if self.is_word("RESERVES") && matches!(self.tok_at(1), Tok::Op(o) if *o == "(")
+                    {
                         self.i += 2;
                         while let Tok::Ident(n) = self.tok().clone() {
                             self.reserves.push(n);

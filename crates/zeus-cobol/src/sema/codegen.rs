@@ -1902,7 +1902,9 @@ impl<'a> Gen<'a> {
                     if x.entry.value.is_some()
                         || x.global
                         || x.entry.external
-                        || x.name.as_deref().is_some_and(|n| n.starts_with("DEBUG-") || n.starts_with("RW#"))
+                        || x.name
+                            .as_deref()
+                            .is_some_and(|n| n.starts_with("DEBUG-") || n.starts_with("RW#"))
                     {
                         return false;
                     }
@@ -2546,7 +2548,9 @@ impl<'a> Gen<'a> {
             Src::Utf8(_) => true,
             Src::Loc(l) => self.dm.descs[l.desc as usize].ty.is_utf8(),
             _ => false,
-        }) || locs.iter().any(|l| self.dm.descs[l.desc as usize].ty.is_utf8());
+        }) || locs
+            .iter()
+            .any(|l| self.dm.descs[l.desc as usize].ty.is_utf8());
         if utf8 {
             return Err(Diag::error(
                 self.pos,
@@ -3377,11 +3381,16 @@ impl<'a> Gen<'a> {
                                     // does not model
                                     c if c.len() == 3
                                         && c.starts_with('C')
-                                        && c[1..].parse::<u8>().is_ok_and(|n| (2..=12).contains(&n)) =>
+                                        && c[1..]
+                                            .parse::<u8>()
+                                            .is_ok_and(|n| (2..=12).contains(&n)) =>
                                     {
                                         return Err(Diag::error(
                                             self.pos,
-                                            format!("WRITE ADVANCING {c} (skip to channel {}) is not supported yet", c[1..].parse::<u8>().unwrap_or(0)),
+                                            format!(
+                                                "WRITE ADVANCING {c} (skip to channel {}) is not supported yet",
+                                                c[1..].parse::<u8>().unwrap_or(0)
+                                            ),
                                         ));
                                     }
                                     _ => zir::Advance::Lines(Ex::Lit(Dec::from_i64(1))),
@@ -3688,7 +3697,10 @@ impl<'a> Gen<'a> {
                     srcs.push((self.src(s)?, d));
                 }
                 let into = self.loc(into)?;
-                let all: Vec<&Src> = srcs.iter().flat_map(|(s, d)| std::iter::once(s).chain(d)).collect();
+                let all: Vec<&Src> = srcs
+                    .iter()
+                    .flat_map(|(s, d)| std::iter::once(s).chain(d))
+                    .collect();
                 self.refuse_utf8("STRING", &all, &[&into])?;
                 self.refuse_dynamic("STRING", &[&into], true)?;
                 let pointer = match pointer {
@@ -3997,7 +4009,8 @@ impl<'a> Gen<'a> {
             }
             SetStmt::Length(target, value) => {
                 let loc = self.loc(target)?;
-                if self.dm.descs[loc.desc as usize].dynamic_limit.is_none() || loc.refmod.is_some() {
+                if self.dm.descs[loc.desc as usize].dynamic_limit.is_none() || loc.refmod.is_some()
+                {
                     return Err(Diag::error(
                         target.pos,
                         format!("{} is not a dynamic-length elementary item", target.name),

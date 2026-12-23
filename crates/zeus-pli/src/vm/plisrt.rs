@@ -71,8 +71,12 @@ fn keys(stmt: &str) -> Result<Vec<Key>, String> {
     }
     let mut out = Vec::new();
     for c in parts.chunks(step) {
-        let start: usize = c[0].parse().map_err(|_| format!("PLISRT: bad start {}", c[0]))?;
-        let len: usize = c[1].parse().map_err(|_| format!("PLISRT: bad length {}", c[1]))?;
+        let start: usize = c[0]
+            .parse()
+            .map_err(|_| format!("PLISRT: bad start {}", c[0]))?;
+        let len: usize = c[1]
+            .parse()
+            .map_err(|_| format!("PLISRT: bad length {}", c[1]))?;
         let (f, seq) = match format {
             Some(f) => (f, c[2]),
             None => (c[2], c[3]),
@@ -116,7 +120,11 @@ fn record(stmt: &str) -> Result<(bool, usize), String> {
 fn number(form: Form, b: &[u8]) -> i128 {
     match form {
         Form::Fi => {
-            let mut v: i128 = if b.first().is_some_and(|&c| c & 0x80 != 0) { -1 } else { 0 };
+            let mut v: i128 = if b.first().is_some_and(|&c| c & 0x80 != 0) {
+                -1
+            } else {
+                0
+            };
             for &c in b {
                 v = (v << 8) | i128::from(c);
             }

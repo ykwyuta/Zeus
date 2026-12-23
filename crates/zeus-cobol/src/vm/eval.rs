@@ -110,10 +110,20 @@ impl Machine {
         let word = |m: &[u8], k: usize| {
             u32::from_be_bytes([m[a + k], m[a + k + 1], m[a + k + 2], m[a + k + 3]]) as usize
         };
-        Ok([a, word(&self.mem, 0), word(&self.mem, 4), word(&self.mem, 8)])
+        Ok([
+            a,
+            word(&self.mem, 0),
+            word(&self.mem, 4),
+            word(&self.mem, 8),
+        ])
     }
 
-    pub(super) fn addr_at(&mut self, cur: usize, loc: &Loc, follow: bool) -> RResult<(usize, usize)> {
+    pub(super) fn addr_at(
+        &mut self,
+        cur: usize,
+        loc: &Loc,
+        follow: bool,
+    ) -> RResult<(usize, usize)> {
         let code = self.instances[cur].code.clone();
         let checking = self.range_checks(cur);
         let desc = &code.descs[loc.desc as usize];
@@ -1553,7 +1563,11 @@ pub fn move_into(v: &Val, ty: &DataType, out: &mut [u8]) {
     if let DataType::Utf8 { chars } = ty {
         match v {
             Val::Fig(Fig::High) => d::high_utf8(*chars, out),
-            Val::Fig(f) => d::fill_utf8(&d::utf8_of_national(&d::national_fig(fig_byte(*f))), *chars, out),
+            Val::Fig(f) => d::fill_utf8(
+                &d::utf8_of_national(&d::national_fig(fig_byte(*f))),
+                *chars,
+                out,
+            ),
             Val::All(p) => d::fill_utf8(&d::utf8_of_national(&d::national_of(p)), *chars, out),
             _ => d::move_utf8(&utf8_source(v), *chars, out),
         }

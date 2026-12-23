@@ -737,7 +737,10 @@ impl DataModel {
         // PICTURE symbol U).
         {
             let item = &mut self.items[id];
-            let pic_u = item.pic.as_ref().is_some_and(|p| p.category == Category::Utf8);
+            let pic_u = item
+                .pic
+                .as_ref()
+                .is_some_and(|p| p.category == Category::Utf8);
             if pic_u {
                 if item.entry.usage.is_some_and(|u| u != Usage::Utf8) {
                     return Err(Diag::error(item.pos, "PICTURE U requires USAGE UTF-8"));
@@ -1274,21 +1277,30 @@ impl DataModel {
             let chars = *chars;
             match &value {
                 lit::Const::Utf8(b) => vdata::move_utf8(b, chars, field),
-                lit::Const::National(b) => vdata::move_utf8(&vdata::utf8_of_national(b), chars, field),
-                lit::Const::Bytes(b) => {
-                    vdata::move_utf8(&vdata::utf8_of_national(&vdata::national_of(b)), chars, field)
+                lit::Const::National(b) => {
+                    vdata::move_utf8(&vdata::utf8_of_national(b), chars, field)
                 }
+                lit::Const::Bytes(b) => vdata::move_utf8(
+                    &vdata::utf8_of_national(&vdata::national_of(b)),
+                    chars,
+                    field,
+                ),
                 lit::Const::Fig(lit::FigByte::High) => vdata::high_utf8(chars, field),
                 lit::Const::Fig(f) => vdata::fill_utf8(
                     &vdata::utf8_of_national(&vdata::national_fig(f.byte())),
                     chars,
                     field,
                 ),
-                lit::Const::All(p) => {
-                    vdata::fill_utf8(&vdata::utf8_of_national(&vdata::national_of(p)), chars, field)
-                }
+                lit::Const::All(p) => vdata::fill_utf8(
+                    &vdata::utf8_of_national(&vdata::national_of(p)),
+                    chars,
+                    field,
+                ),
                 lit::Const::Num(..) | lit::Const::Null => {
-                    return Err(Diag::error(pos, "VALUE of a UTF-8 item must be a nonnumeric literal"));
+                    return Err(Diag::error(
+                        pos,
+                        "VALUE of a UTF-8 item must be a nonnumeric literal",
+                    ));
                 }
             }
             return Ok(());
@@ -1298,7 +1310,10 @@ impl DataModel {
                 vdata::move_national(&vdata::national_of_utf8(b), field);
                 return Ok(());
             }
-            return Err(Diag::error(pos, "a UTF-8 literal is valid only for a UTF-8 or national item"));
+            return Err(Diag::error(
+                pos,
+                "a UTF-8 literal is valid only for a UTF-8 or national item",
+            ));
         }
         if ty.is_national() && *ty != DataType::National {
             match &value {

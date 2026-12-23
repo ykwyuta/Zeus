@@ -184,7 +184,9 @@ pub fn link_modules(modules: &[Module]) -> Result<Module, String> {
             }
             match &mut r.expression {
                 None => {
-                    if u32::try_from(i64::from(r.target) + r.addend).is_ok_and(|a| from.contains(&a)) {
+                    if u32::try_from(i64::from(r.target) + r.addend)
+                        .is_ok_and(|a| from.contains(&a))
+                    {
                         r.addend += shift;
                     }
                 }
@@ -198,7 +200,10 @@ pub fn link_modules(modules: &[Module]) -> Result<Module, String> {
             }
         }
     }
-    linked.bindings.commons.retain(|c| keep[&c.name].0 == c.offset);
+    linked
+        .bindings
+        .commons
+        .retain(|c| keep[&c.name].0 == c.offset);
     for (symbol, weak) in &linked.externals {
         if !weak && !linked.entries.contains_key(symbol) {
             return Err(format!("unresolved external symbol {symbol}"));

@@ -95,7 +95,10 @@ pub fn analyze(p: &ProgramCode, tracked: &[u32], strict: bool) -> Vec<Diag> {
     if tracked.is_empty() || p.code.is_empty() {
         return Vec::new();
     }
-    let spans: Vec<(u32, u32)> = tracked.iter().map(|&d| extent(&p.descs[d as usize])).collect();
+    let spans: Vec<(u32, u32)> = tracked
+        .iter()
+        .map(|&d| extent(&p.descs[d as usize]))
+        .collect();
     let hits = |loc: &Loc| -> Vec<usize> {
         let d = &p.descs[loc.desc as usize];
         if !matches!(d.base, Base::Static) {

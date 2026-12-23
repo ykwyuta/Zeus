@@ -1048,11 +1048,15 @@ pub fn result_type(b: Bif, args: &[Ty], consts: &[Option<i64>]) -> Result<Ty, St
         SearchR | VerifyR | MaxExp | MinExp | Radix | PointerDiff | SecsToDays | OffsetDiff
         | BitLocation | Rank | Exponent | Cs | Cds => fixed_bin31(),
         PointerSubtract | AddrData => Ty::Pointer,
-        Between | BetweenExclusive | BetweenLeftExclusive | BetweenRightExclusive | InList | ValidValue => {
-            Ty::bit(1)
-        }
+        Between
+        | BetweenExclusive
+        | BetweenLeftExclusive
+        | BetweenRightExclusive
+        | InList
+        | ValidValue => Ty::bit(1),
         LocStg => fixed_bin31(),
-        CharGraphic | Mpstr | Regex | PliAscii | PliParse | PliCkpt | PliEbcdic | PliAttn | PliCanc | PliDelete => return Err(format!("{b:?} is handled by the compiler")),
+        CharGraphic | Mpstr | Regex | PliAscii | PliParse | PliCkpt | PliEbcdic | PliAttn
+        | PliCanc | PliDelete => return Err(format!("{b:?} is handled by the compiler")),
         LocVal | LocNewSpace | LocNewValue => {
             return Err(format!("{b:?} is handled by the compiler"));
         }
@@ -1246,8 +1250,8 @@ pub fn result_type(b: Bif, args: &[Ty], consts: &[Option<i64>]) -> Result<Ty, St
             _ => return Err(format!("{b:?} requires a floating-point argument")),
         },
         Sign | Index | Search | Verify | Tally | Length | MaxLength | Dim | Lbound | Hbound
-        | HboundAcross | LboundAcross | Size | CurrentSize | Allocation | OnCode | OnCount | PliRetV | Days | Weekday
-        | LineNo | PageNo | Count => fixed_bin31(),
+        | HboundAcross | LboundAcross | Size | CurrentSize | Allocation | OnCode | OnCount
+        | PliRetV | Days | Weekday | LineNo | PageNo | Count => fixed_bin31(),
         SameKey => Ty::bit(1),
         Add | Subtract | Multiply | Divide => {
             let a = operand_arith(&arg(0)?);
@@ -1410,10 +1414,10 @@ pub fn result_type(b: Bif, args: &[Ty], consts: &[Option<i64>]) -> Result<Ty, St
         }
         // the LRM: the argument of SQRTF must be real
         SqrtF if matches!(arg(0)?, Ty::Complex(_)) => {
-            return Err("the argument of SQRTF must be real".into())
+            return Err("the argument of SQRTF must be real".into());
         }
-        Erf | Erfc | Gamma | LogGamma | Sqrt | SqrtF | Exp | Log | Log2 | Log10 | Sin | Cos | Tan
-        | Sinh | Cosh | Tanh | Asin | Acos | Atan | Atanh | Sind | Cosd | Tand | Atand => {
+        Erf | Erfc | Gamma | LogGamma | Sqrt | SqrtF | Exp | Log | Log2 | Log10 | Sin | Cos
+        | Tan | Sinh | Cosh | Tanh | Asin | Acos | Atan | Atanh | Sind | Cosd | Tand | Atand => {
             crate::types::to_float_ty(&operand_arith(&arg(0)?))
         }
         Random => Ty::Float { dec: false, p: 53 },
@@ -1531,8 +1535,8 @@ pub fn result_type(b: Bif, args: &[Ty], consts: &[Option<i64>]) -> Result<Ty, St
         OnSource | DataField | OnKey => Ty::char_var(32767),
         OnFile | OnLoc => Ty::char_var(31),
         Omitted | Present => Ty::bit(1),
-        PliRetC | PliDump | PliSrtA | PliSrtB | PliSrtC | PliSrtD | PliFill | PliMove | PliFree | PliTran11 | PliTran12
-        | PliTran21 | PliTran22 => Ty::Entry,
+        PliRetC | PliDump | PliSrtA | PliSrtB | PliSrtC | PliSrtD | PliFill | PliMove | PliFree
+        | PliTran11 | PliTran12 | PliTran21 | PliTran22 => Ty::Entry,
         Utf8Stg => fixed_bin31(),
         ThreadId => Ty::Pointer,
         OnSubCode | OnSubCode2 | OnOffset => fixed_bin31(),
