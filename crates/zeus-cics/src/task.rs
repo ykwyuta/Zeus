@@ -1099,13 +1099,15 @@ impl Task {
         } else {
             // SEND FROM: a 3270 data stream (orders and characters), with
             // CTLCHAR as its write control character; a Write starts at
-            // the cursor (ERASE has already erased the screen)
+            // the cursor (ERASE has already erased the screen). Without
+            // CTLCHAR the modified data tags are reset and the keyboard is
+            // restored (SEND, 3270 logical)
             let data = Self::from_data(m, call);
             let wcc = call
                 .arg("CTLCHAR")
                 .map(|a| Self::bytes(m, a))
                 .and_then(|b| b.first().copied())
-                .unwrap_or(0x40);
+                .unwrap_or(0xC3);
             let mut rec = vec![0xF1, wcc];
             rec.extend(data);
             crate::tn3270::apply_write(screen, &rec);

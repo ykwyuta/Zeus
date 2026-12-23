@@ -1040,8 +1040,8 @@ impl DataModel {
             collect(outer, r, &mut ids);
         }
         // index-names of imported tables
-        for i in 0..outer.items.len() {
-            if let Some(t) = outer.items[i].index_of
+        for (i, item) in outer.items.iter().enumerate() {
+            if let Some(t) = item.index_of
                 && ids.contains(&t)
             {
                 ids.push(i);
@@ -1971,12 +1971,8 @@ pub fn build(prog: &ast::Program, settings: &Settings) -> Result<DataModel> {
             }
         }
     }
-    for i in 0..dm.items.len() {
-        if matches!(
-            dm.items[i].name.as_deref(),
-            Some("SORT-MESSAGE" | "SORT-CONTROL")
-        ) {
-            let it = &dm.items[i];
+    for it in &dm.items {
+        if matches!(it.name.as_deref(), Some("SORT-MESSAGE" | "SORT-CONTROL")) {
             let value = if it.name.as_deref() == Some("SORT-MESSAGE") {
                 "SYSOUT  "
             } else {
@@ -1985,9 +1981,9 @@ pub fn build(prog: &ast::Program, settings: &Settings) -> Result<DataModel> {
             image[it.offset as usize..(it.offset + it.len) as usize]
                 .copy_from_slice(&crate::codepage::active().encode(value));
         }
-        if dm.items[i].area == Area::Special && dm.items[i].usage == Usage::Index {
-            let off = dm.items[i].offset as usize;
-            let len = dm.items[i].len as usize;
+        if it.area == Area::Special && it.usage == Usage::Index {
+            let off = it.offset as usize;
+            let len = it.len as usize;
             binary::write(&mut image[off..off + len], 1);
         }
     }
